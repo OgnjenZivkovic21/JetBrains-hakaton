@@ -60,6 +60,11 @@ export const TOKENS = {
 export const DROPPED = {
   scatterRadius: 80,
   lifetime: 10,
+  /**
+   * The agent who dropped tokens can't pick them up for this long (playtest tuning:
+   * otherwise a hit agent just re-collects its own tokens and hits cost nothing).
+   */
+  ownerLock: 1.5,
 } as const;
 
 export const COMMIT = {

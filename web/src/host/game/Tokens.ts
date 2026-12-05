@@ -11,6 +11,8 @@ interface Token {
   /** Dropped tokens only: who lost it and how long it stays. */
   droppedBy?: AgentId;
   ttl?: number;
+  /** Seconds until droppedBy may pick it up again. */
+  lock?: number;
 }
 
 export class Tokens {
@@ -44,6 +46,7 @@ export class Tokens {
         y: Phaser.Math.Clamp(y + Math.sin(angle) * dist, ARENA.hudHeight + TOKENS.radius, ARENA.height - TOKENS.radius),
         droppedBy,
         ttl: DROPPED.lifetime,
+        lock: DROPPED.ownerLock,
       });
     }
   }
@@ -52,7 +55,10 @@ export class Tokens {
   update(dt: number, agents: readonly Agent[]): void {
     this.pulse += dt;
 
-    for (const t of this.dropped) t.ttl = (t.ttl ?? 0) - dt;
+    for (const t of this.dropped) {
+      t.ttl = (t.ttl ?? 0) - dt;
+      t.lock = Math.max(0, (t.lock ?? 0) - dt);
+    }
     this.dropped = this.dropped.filter((t) => (t.ttl ?? 0) > 0);
 
     for (const agent of agents) {
@@ -68,6 +74,11 @@ export class Tokens {
     }
 
     this.fill(agents);
+  }
+
+  /** Positions of all tokens on the floor (debug / bot playtests). */
+  positions(): { x: number; y: number }[] {
+    return [...this.floor, ...this.dropped].map((t) => ({ x: t.x, y: t.y }));
   }
 
   render(): void {
@@ -96,7 +107,8 @@ export class Tokens {
     const reach = agent.radius + TOKENS.radius;
     const kept: Token[] = [];
     for (const t of list) {
-      if (agent.full || Phaser.Math.Distance.Between(agent.x, agent.y, t.x, t.y) > reach) {
+      const locked = isDropped && t.droppedBy === agent.id && (t.lock ?? 0) > 0;
+      if (agent.full || locked || Phaser.Math.Distance.Between(agent.x, agent.y, t.x, t.y) > reach) {
         kept.push(t);
         continue;
       }

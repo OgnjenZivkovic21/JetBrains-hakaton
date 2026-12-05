@@ -50,6 +50,11 @@ export class Bugs {
     this.collide(agents);
   }
 
+  /** Bug positions (debug / bot playtests). */
+  positions(): { x: number; y: number }[] {
+    return this.bugs.map((b) => ({ x: b.x, y: b.y }));
+  }
+
   render(): void {
     for (const bug of this.bugs) {
       bug.gfx.setPosition(bug.x, bug.y);

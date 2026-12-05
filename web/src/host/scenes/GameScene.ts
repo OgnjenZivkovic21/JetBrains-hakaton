@@ -100,6 +100,9 @@ export class GameScene extends Phaser.Scene {
 
     bus.emit('roundStart', { agents: data.agents });
     this.emitProgress();
+
+    // Dev builds only: expose state for bot playtests (balance tuning).
+    if (import.meta.env.MODE !== 'production') (window as unknown as { contextRush?: GameScene }).contextRush = this;
   }
 
   update(_time: number, deltaMs: number): void {
@@ -152,6 +155,20 @@ export class GameScene extends Phaser.Scene {
     for (const agent of this.agents) this.emitAgentState(agent);
 
     if (remaining <= 0) this.endRound();
+  }
+
+  /** Snapshot for bot playtests (dev builds only). */
+  debugState(): object {
+    return {
+      phase: this.phase,
+      remaining: ROUND.sprint - this.elapsed,
+      progress: this.progress,
+      target: this.target,
+      zone: { x: this.zone.x, y: this.zone.y, r: this.zone.radius },
+      agents: this.agents.map((a) => ({ id: a.id, x: a.x, y: a.y, r: a.radius, carried: a.carried, dashReady: a.dashReady, stats: a.stats })),
+      tokens: this.tokens.positions(),
+      bugs: this.bugs.positions(),
+    };
   }
 
   agentById(id: AgentId): Agent | undefined {

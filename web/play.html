@@ -82,6 +82,9 @@
     #context { display: flex; align-items: center; gap: 8px; font-size: 15px; white-space: nowrap; }
     #context-bar { width: 70px; height: 10px; border-radius: 5px; background: rgba(0, 0, 0, 0.25); overflow: hidden; }
     #context-fill { height: 100%; width: 0%; background: currentColor; transition: width 0.15s; }
+    #context.full #context-text::after { content: ' FULL – commit!'; }
+    #context.full { animation: blink 0.6s steps(2, jump-none) infinite; }
+    @keyframes blink { 50% { opacity: 0.35; } }
     #controls { flex: 1 1 auto; display: flex; min-height: 0; }
     #stick { position: relative; flex: 1 1 50%; border-right: 1px solid var(--border); }
     #stick-hint {
@@ -98,7 +101,22 @@
       box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35);
       touch-action: none;
     }
+    #dash .label { position: relative; }
+    #dash-cool {
+      position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55);
+      transform-origin: top; transform: scaleY(0); pointer-events: none;
+    }
+    #dash.cooling #dash-cool { animation: cooldown var(--cooldown, 2s) linear forwards; }
+    @keyframes cooldown { from { transform: scaleY(1); } to { transform: scaleY(0); } }
     #dash.pressed { transform: translateY(4px); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); filter: brightness(1.15); }
+    #pad[data-phase='result'] #status { font-size: 20px; font-weight: 700; color: var(--text); padding: 12px; }
+    #pad.offline #controls { opacity: 0.35; }
+    #pad.offline #status { color: #fcf84a; }
+    #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
+    #flash.hit { background: #f75464; animation: flash 0.45s ease-out; }
+    #flash.commit { background: #21d789; animation: flash 0.3s ease-out; }
+    #flash.squash { background: #ffffff; animation: flash 0.25s ease-out; }
+    @keyframes flash { from { opacity: 0.55; } to { opacity: 0; } }
     #status {
       flex: 0 0 auto; padding: 6px 12px; text-align: center;
       font-size: 14px; color: var(--muted); background: var(--panel);
@@ -131,10 +149,11 @@
     </header>
     <div id="controls">
       <div id="stick"><div id="stick-hint">move</div></div>
-      <div id="dash-area"><button id="dash" type="button">DASH</button></div>
+      <div id="dash-area"><button id="dash" type="button"><span id="dash-cool"></span><span class="label">DASH</span></button></div>
     </div>
     <footer id="status"></footer>
   </section>
+  <div id="flash"></div>
 
   <script type="module" src="/src/controller/main.ts"></script>
 </body>

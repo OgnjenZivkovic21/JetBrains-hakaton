@@ -1,10 +1,12 @@
 /*
  * Phone controller (Role A, CLAUDE.md 2.12).
  * Join screen -> controller screen with a static joystick (left) and a DASH button (right).
- * Sends `input` to the server about 20 times per second while joined.
+ * Sends `input` about 20 times per second while joined and shows what the host tells it:
+ * phase status line, context counter, dash cooldown, vibration on game events.
  */
 import nipplejs from 'nipplejs';
-import type { PhoneToServer, PlayerId, ServerToPhone } from '../shared/protocol';
+import { AGENT, DASH } from '../host/game/config';
+import type { Phase, PhoneToServer, PlayerEventKind, PlayerId, ServerToPhone } from '../shared/protocol';
 import { parseMessage, wsUrl } from '../shared/socket';
 
 const INPUT_INTERVAL_MS = 50; // ~20 Hz
@@ -12,6 +14,9 @@ const NAME_MAX = 12;
 const NAME_STORAGE_KEY = 'context-rush.name';
 /** Close reason the server uses when the booth screen goes away (Sockets.kt). */
 const HOST_LEFT_REASON = 'Host left';
+/** After an unexpected disconnect, keep trying to rejoin the same room for this long. */
+const RECONNECT_WINDOW_MS = 20_000;
+const RECONNECT_DELAY_MS = 1500;
 
 const MESSAGES = {
   roomNotFound: 'Room not found, scan the QR code again',
@@ -22,6 +27,20 @@ const MESSAGES = {
   missingRoom: 'Enter the 4-letter room code from the screen',
   missingName: 'Enter your name',
 } as const;
+
+const STATUS: Record<Phase, string> = {
+  lobby: 'Waiting for the round… (press DASH to start)',
+  playing: 'Go! Collect tokens and commit them!',
+  result: 'Round over! Check the big screen.',
+};
+
+/** navigator.vibrate patterns per game event (CLAUDE.md 2.12). */
+const VIBRATION: Record<PlayerEventKind, number | number[]> = {
+  hit: 200,
+  commit: 50,
+  full: [50, 50, 50],
+  squash: [30, 30, 80],
+};
 
 // ---------- DOM ----------
 
@@ -40,20 +59,36 @@ const ui = {
   error: el('error'),
   pad: el('pad'),
   who: el('who'),
+  context: el('context'),
+  contextText: el('context-text'),
+  contextFill: el('context-fill'),
   stick: el('stick'),
   dash: el<HTMLButtonElement>('dash'),
   status: el('status'),
+  flash: el('flash'),
 };
+
+ui.dash.style.setProperty('--cooldown', `${DASH.cooldown}s`);
 
 // ---------- state ----------
 
 interface Session {
   socket: WebSocket;
+  room: string;
+  name: string;
   player: PlayerId | null;
   color: string;
+  /** Set when the server rejected the join; the close handler then keeps that message. */
+  rejected: boolean;
 }
 
 let session: Session | null = null;
+/** Room and name of the last successful join; used to rejoin after a dropped connection. */
+let lastJoin: { room: string; name: string } | null = null;
+let reconnectUntil = 0;
+let reconnectTimer: number | undefined;
+let phase: Phase = 'lobby';
+let dashReady = true;
 const input = { dx: 0, dy: 0, action: false };
 
 // ---------- storage (private mode can throw) ----------
@@ -81,9 +116,12 @@ function showError(message: string): void {
 }
 
 function showJoin(error = ''): void {
+  stopReconnect();
+  lastJoin = null;
   destroyJoystick();
   resetInput();
   ui.pad.classList.add('hidden');
+  ui.pad.classList.remove('offline');
   ui.join.classList.remove('hidden');
   ui.joinBtn.disabled = false;
   showError(error);
@@ -109,13 +147,59 @@ function showPad(player: PlayerId, color: string, name: string): void {
   const label = ui.who.querySelector('.name');
   if (num) num.textContent = `#${player}`;
   if (label) label.textContent = name;
-  ui.status.textContent = 'Connected! Waiting for the round… (press DASH to start)';
 
   ui.join.classList.add('hidden');
-  ui.pad.classList.remove('hidden');
+  ui.pad.classList.remove('hidden', 'offline');
   (document.activeElement as HTMLElement | null)?.blur();
   createJoystick();
   void keepScreenOn();
+}
+
+function setPhase(next: Phase, score?: number, award?: string): void {
+  phase = next;
+  ui.pad.dataset.phase = next;
+  if (next === 'result' && award) {
+    ui.status.textContent = `Round over. You are: ${award} (${score ?? 0} committed)`;
+  } else {
+    ui.status.textContent = STATUS[next];
+  }
+  if (next === 'playing') {
+    setContext(0, AGENT.contextLimit);
+    ui.context.classList.remove('hidden');
+  } else {
+    ui.context.classList.add('hidden');
+  }
+  setDashReady(true);
+}
+
+function setContext(carried: number, max: number): void {
+  const safeMax = max > 0 ? max : AGENT.contextLimit;
+  ui.contextText.textContent = `Context ${carried}/${safeMax}`;
+  ui.contextFill.style.width = `${Math.min(100, (carried / safeMax) * 100)}%`;
+  ui.context.classList.toggle('full', carried >= safeMax);
+}
+
+function setDashReady(ready: boolean): void {
+  if (ready === dashReady) return;
+  dashReady = ready;
+  // Restart the refill animation on every new cooldown.
+  ui.dash.classList.remove('cooling');
+  if (!ready) {
+    void ui.dash.offsetWidth;
+    ui.dash.classList.add('cooling');
+  }
+}
+
+function playerEvent(event: PlayerEventKind): void {
+  try {
+    navigator.vibrate?.(VIBRATION[event]);
+  } catch {
+    // some browsers throw without a user gesture; vibration is optional
+  }
+  if (event === 'full') return; // the counter blinks instead
+  ui.flash.className = '';
+  void ui.flash.offsetWidth;
+  ui.flash.className = event;
 }
 
 // ---------- network ----------
@@ -134,51 +218,112 @@ function round(value: number): number {
 }
 
 function join(room: string, name: string): void {
-  session?.socket.close();
+  if (session) {
+    const old = session;
+    session = null;
+    old.socket.close();
+  }
+  window.clearTimeout(reconnectTimer);
   ui.joinBtn.disabled = true;
-  showError('');
+  if (!reconnecting()) showError('');
 
   const socket = new WebSocket(wsUrl('/ws/player'));
-  const current: Session = { socket, player: null, color: '' };
+  const current: Session = { socket, room, name, player: null, color: '', rejected: false };
   session = current;
 
   socket.onopen = () => send({ type: 'join', room, name });
   socket.onmessage = (event) => {
     const message = parseMessage<ServerToPhone>(event.data);
-    if (message && session === current) handleMessage(current, message, name);
+    if (message && session === current) handleMessage(current, message);
   };
   socket.onclose = (event) => {
     if (session !== current) return;
     session = null;
-    if (current.player == null) {
-      // Rejections already showed their own message.
-      if (!ui.error.textContent) showJoin(MESSAGES.unreachable);
-      else ui.joinBtn.disabled = false;
-    } else {
-      showJoin(event.reason === HOST_LEFT_REASON ? MESSAGES.hostLeft : MESSAGES.lost);
-    }
+    onClosed(current, event.reason);
   };
 }
 
-function handleMessage(current: Session, message: ServerToPhone, name: string): void {
+function onClosed(closed: Session, reason: string): void {
+  if (reason === HOST_LEFT_REASON) {
+    showJoin(MESSAGES.hostLeft);
+  } else if (closed.player != null) {
+    // Dropped while playing (Wi-Fi hiccup, phone locked): rejoin the same room quietly.
+    startReconnect();
+  } else if (reconnecting() && !closed.rejected) {
+    scheduleReconnect();
+  } else if (reconnecting()) {
+    // Rejoin was rejected; handleMessage already chose the message.
+    showJoin(ui.error.textContent ?? MESSAGES.lost);
+  } else if (reconnectUntil > 0) {
+    showJoin(MESSAGES.lost);
+  } else if (!closed.rejected) {
+    showJoin(MESSAGES.unreachable);
+  } else {
+    ui.joinBtn.disabled = false;
+  }
+}
+
+function handleMessage(current: Session, message: ServerToPhone): void {
   switch (message.type) {
     case 'joined':
       current.player = message.player;
       current.color = message.color;
-      showPad(message.player, message.color, name);
+      lastJoin = { room: current.room, name: current.name };
+      stopReconnect();
+      showPad(message.player, message.color, current.name);
       break;
     case 'room_not_found':
-      showError(MESSAGES.roomNotFound);
+      current.rejected = true;
+      showError(reconnecting() ? MESSAGES.hostLeft : MESSAGES.roomNotFound);
       current.socket.close();
       break;
     case 'room_full':
+      current.rejected = true;
       showError(MESSAGES.roomFull);
       current.socket.close();
       break;
-    default:
-      // game_state, player_state, player_event: handled from CP2 on.
+    case 'game_state':
+      setPhase(message.phase, message.score, message.award);
+      break;
+    case 'player_state':
+      if (phase === 'playing') setContext(message.carried, message.max);
+      setDashReady(message.dashReady);
+      break;
+    case 'player_event':
+      playerEvent(message.event);
       break;
   }
+}
+
+// ---------- reconnect ----------
+
+function reconnecting(): boolean {
+  return reconnectUntil > Date.now();
+}
+
+function startReconnect(): void {
+  if (!lastJoin) {
+    showJoin(MESSAGES.lost);
+    return;
+  }
+  resetInput();
+  reconnectUntil = Date.now() + RECONNECT_WINDOW_MS;
+  ui.pad.classList.add('offline');
+  ui.status.textContent = 'Connection lost. Reconnecting…';
+  join(lastJoin.room, lastJoin.name);
+}
+
+function scheduleReconnect(): void {
+  window.clearTimeout(reconnectTimer);
+  reconnectTimer = window.setTimeout(() => {
+    if (lastJoin && reconnecting()) join(lastJoin.room, lastJoin.name);
+    else showJoin(MESSAGES.lost);
+  }, RECONNECT_DELAY_MS);
+}
+
+function stopReconnect(): void {
+  reconnectUntil = 0;
+  window.clearTimeout(reconnectTimer);
 }
 
 setInterval(sendInput, INPUT_INTERVAL_MS);
@@ -270,8 +415,13 @@ async function keepScreenOn(): Promise<void> {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && session?.player != null) void keepScreenOn();
-  else resetInput();
+  if (document.visibilityState !== 'visible') {
+    resetInput();
+    return;
+  }
+  if (session?.player != null) void keepScreenOn();
+  // Timers are throttled while the phone is locked: retry right away when it comes back.
+  else if (!session && lastJoin) startReconnect();
 });
 
 // No pinch zoom / double-tap zoom on iOS.
@@ -303,6 +453,7 @@ ui.form.addEventListener('submit', (event) => {
     return;
   }
   saveName(name);
+  stopReconnect();
   join(room, name);
 });
 

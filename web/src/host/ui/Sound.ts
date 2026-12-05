@@ -1,0 +1,161 @@
+/*
+ * Sound effects (Role C): tiny WebAudio synth, no audio files (works offline).
+ * Browsers keep audio suspended until the first key press / click on the booth page.
+ * M toggles mute (remembered in localStorage).
+ */
+import { FX, SOUND } from '../game/config';
+
+type Wave = OscillatorType;
+
+class Sfx {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private muted = false;
+  private lastPickup = 0;
+
+  constructor() {
+    try {
+      this.muted = localStorage.getItem(SOUND.storageKey) === '1';
+    } catch {
+      this.muted = false;
+    }
+    if (typeof window === 'undefined') return;
+    const unlock = (): void => {
+      this.ensure();
+      void this.ctx?.resume();
+    };
+    window.addEventListener('keydown', (e) => {
+      unlock();
+      if (e.key === 'm' || e.key === 'M') this.toggleMute();
+    });
+    window.addEventListener('pointerdown', unlock);
+  }
+
+  get isMuted(): boolean {
+    return this.muted;
+  }
+
+  toggleMute(): void {
+    this.muted = !this.muted;
+    if (this.master) this.master.gain.value = this.muted ? 0 : SOUND.volume;
+    try {
+      localStorage.setItem(SOUND.storageKey, this.muted ? '1' : '0');
+    } catch {
+      // storage unavailable: mute just isn't remembered
+    }
+  }
+
+  // ---------- effects ----------
+
+  pickup(): void {
+    const now = this.now();
+    if (now - this.lastPickup < FX.pickupSoundGap) return;
+    this.lastPickup = now;
+    this.tone(880 + Math.random() * 120, 0.05, 'triangle', 0.25);
+  }
+  commit(): void {
+    [523, 659, 784].forEach((f, i) => this.tone(f, 0.09, 'square', 0.18, i * 0.07));
+  }
+  contextFull(): void {
+    this.tone(660, 0.08, 'square', 0.2);
+    this.tone(660, 0.08, 'square', 0.2, 0.12);
+  }
+  hit(): void {
+    this.tone(220, 0.25, 'sawtooth', 0.3, 0, 80);
+  }
+  squash(): void {
+    this.noise(0.15, 0.35);
+    this.tone(330, 0.12, 'square', 0.2, 0, 110);
+  }
+  spawn(): void {
+    this.tone(500, 0.07, 'sine', 0.2);
+    this.tone(750, 0.09, 'sine', 0.2, 0.06);
+  }
+  descoped(): void {
+    this.tone(400, 0.25, 'triangle', 0.25, 0, 200);
+  }
+  powerUp(): void {
+    [440, 554, 659, 880].forEach((f, i) => this.tone(f, 0.07, 'triangle', 0.22, i * 0.05));
+  }
+  shipped(): void {
+    [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.14, 'square', 0.16, i * 0.08));
+  }
+  milestone(): void {
+    [392, 523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.16, 'triangle', 0.25, i * 0.09));
+  }
+  alarm(): void {
+    for (let i = 0; i < 3; i++) {
+      this.tone(880, 0.12, 'square', 0.18, i * 0.25);
+      this.tone(660, 0.12, 'square', 0.18, i * 0.25 + 0.12);
+    }
+  }
+  review(): void {
+    this.tone(587, 0.12, 'triangle', 0.25);
+    this.tone(440, 0.2, 'triangle', 0.25, 0.14);
+  }
+  countdown(go: boolean): void {
+    this.tone(go ? 880 : 440, go ? 0.3 : 0.12, 'square', 0.2);
+  }
+  join(): void {
+    this.tone(660, 0.06, 'triangle', 0.25);
+    this.tone(990, 0.1, 'triangle', 0.25, 0.06);
+  }
+  result(good: boolean): void {
+    const notes = good ? [523, 659, 784, 1047, 784, 1047] : [392, 370, 349, 330];
+    notes.forEach((f, i) => this.tone(f, 0.18, 'triangle', 0.25, i * 0.13));
+  }
+
+  // ---------- synth ----------
+
+  private ensure(): boolean {
+    if (this.ctx) return true;
+    try {
+      const Ctor = window.AudioContext;
+      if (!Ctor) return false;
+      this.ctx = new Ctor();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : SOUND.volume;
+      this.master.connect(this.ctx.destination);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private now(): number {
+    return this.ctx?.currentTime ?? 0;
+  }
+
+  /** Plays one note; slideTo bends the pitch. Silently does nothing until audio is unlocked. */
+  private tone(freq: number, dur: number, wave: Wave, vol: number, delay = 0, slideTo?: number): void {
+    if (this.muted || !this.ensure() || !this.ctx || !this.master || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = wave;
+    osc.frequency.setValueAtTime(freq, t);
+    if (slideTo !== undefined) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(gain).connect(this.master);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  }
+
+  private noise(dur: number, vol: number): void {
+    if (this.muted || !this.ensure() || !this.ctx || !this.master || this.ctx.state !== 'running') return;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = this.ctx.createBufferSource();
+    const gain = this.ctx.createGain();
+    gain.gain.value = vol;
+    src.buffer = buffer;
+    src.connect(gain).connect(this.master);
+    src.start();
+  }
+}
+
+export const sfx = new Sfx();

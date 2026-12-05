@@ -135,6 +135,21 @@ export const BANTER = {
   visible: 2,
   perAgentCooldown: 3,
   maxOnScreen: 2,
+  /** Chance (0..1) that a trigger produces a line (CLAUDE.md 2.11). */
+  chance: {
+    roundStart: 1,
+    streak: 0.3,
+    contextFull: 1,
+    commit: 0.5,
+    hit: 1,
+    squash: 0.7,
+    collide: 0.5,
+    steal: 0.6,
+    featureShipped: 1,
+    milestone: 1,
+    crunch: 1,
+    roundEnd: 1,
+  },
 } as const;
 
 export const LEADERBOARD = {

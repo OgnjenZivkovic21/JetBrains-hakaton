@@ -1,15 +1,15 @@
 /* Lobby (Role C): title, QR code + join URL, joined agents, start the round. */
 import Phaser from 'phaser';
 import QRCode from 'qrcode';
-import { COLORS } from '../game/config';
+import { COLORS, ROUND, UI } from '../game/config';
 import { SCENES, type AgentInfo, type GameStartData } from '../game/types';
 import { net } from '../net';
 
 const FONT = '"JetBrains Mono", "Fira Code", Consolas, monospace';
 const MAX_PLAYERS = 4;
 
-const QR = { x: 330, y: 370, size: 300, pad: 14 } as const;
-const CARDS = { x: 660, y: 190, width: 540, height: 88, gap: 16 } as const;
+const QR = { x: 330, y: 358, size: 300, pad: 14 } as const;
+const CARDS = { x: 660, y: 178, width: 540, height: 88, gap: 16 } as const;
 
 export class LobbyScene extends Phaser.Scene {
   private qrLayer!: Phaser.GameObjects.Container;
@@ -18,6 +18,11 @@ export class LobbyScene extends Phaser.Scene {
   /** Room code whose QR code is currently shown (or being generated). */
   private qrRoom: string | null = null;
   private alive = false;
+  private startText!: Phaser.GameObjects.Text;
+  /** Scene time (ms) when the auto-start fires, or null if no countdown is running. */
+  private autoStartAt: number | null = null;
+  private openedAt = 0;
+  private starting = false;
 
   constructor() {
     super(SCENES.lobby);
@@ -26,6 +31,9 @@ export class LobbyScene extends Phaser.Scene {
   create(): void {
     this.alive = true;
     this.qrRoom = null;
+    this.autoStartAt = null;
+    this.openedAt = this.time.now;
+    this.starting = false;
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.alive = false;
     });
@@ -46,8 +54,8 @@ export class LobbyScene extends Phaser.Scene {
     this.qrLayer = this.add.container(0, 0);
     this.cardLayer = this.add.container(0, 0);
 
-    this.add
-      .text(640, 628, 'Press SPACE to start', { fontFamily: FONT, fontSize: '22px', color: COLORS.text })
+    this.startText = this.add
+      .text(640, 628, '', { fontFamily: FONT, fontSize: '22px', color: COLORS.text })
       .setOrigin(0.5);
     this.statusText = this.add
       .text(640, 656, '', { fontFamily: FONT, fontSize: '16px', color: COLORS.muted, align: 'center' })
@@ -56,14 +64,52 @@ export class LobbyScene extends Phaser.Scene {
     const offs = [
       net.on('status', () => this.refresh()),
       net.on('room', () => this.refresh()),
-      net.on('playerJoined', () => this.refresh()),
-      net.on('playerLeft', () => this.refresh()),
+      net.on('playerJoined', () => {
+        // Auto-start only counts down when a new join brings the lobby to 2+ players,
+        // so phones left connected after a round don't loop rounds forever.
+        if (this.autoStartAt === null && net.players().length >= 2) {
+          this.autoStartAt = this.time.now + ROUND.lobbyAutoStart * 1000;
+        }
+        this.refresh();
+      }),
+      net.on('playerLeft', () => {
+        if (net.players().length < 2) this.autoStartAt = null;
+        this.refresh();
+      }),
+      net.on('action', () => this.requestStart()),
     ];
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => offs.forEach((off) => off()));
 
-    this.input.keyboard?.on('keydown-SPACE', () => this.startRound());
+    this.input.keyboard?.on('keydown-SPACE', () => this.requestStart());
 
     this.refresh();
+    this.updateStartText();
+  }
+
+  update(): void {
+    if (this.starting) return;
+    if (this.autoStartAt !== null && this.time.now >= this.autoStartAt) {
+      this.startRound();
+      return;
+    }
+    this.updateStartText();
+  }
+
+  private updateStartText(): void {
+    if (this.autoStartAt !== null) {
+      const s = Math.max(1, Math.ceil((this.autoStartAt - this.time.now) / 1000));
+      this.startText.setText(`Sprint starts in ${s}… · press DASH or SPACE to start now`).setColor(COLORS.slots[3]);
+    } else if (net.players().length > 0) {
+      this.startText.setText('Press DASH on your phone (or SPACE) to start').setColor(COLORS.text);
+    } else {
+      this.startText.setText('Press SPACE to start').setColor(COLORS.text);
+    }
+  }
+
+  /** SPACE or phone DASH; ignored right after the lobby opens (buttons still held from the last round). */
+  private requestStart(): void {
+    if (this.time.now - this.openedAt < UI.inputGuard * 1000) return;
+    this.startRound();
   }
 
   private refresh(): void {
@@ -223,6 +269,8 @@ export class LobbyScene extends Phaser.Scene {
   // ---------- start ----------
 
   private startRound(): void {
+    if (this.starting) return;
+    this.starting = true;
     const phones = net.players();
     const data: GameStartData =
       phones.length > 0

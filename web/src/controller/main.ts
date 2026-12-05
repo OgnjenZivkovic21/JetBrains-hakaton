@@ -1,17 +1,25 @@
 /*
- * Phone controller (Role A, CLAUDE.md 2.12).
- * Join screen -> controller screen with a static joystick (left) and a DASH button (right).
- * Sends `input` about 20 times per second while joined and shows what the host tells it:
- * phase status line, context counter, dash cooldown, vibration on game events.
+ * Phone controller (Role A), ported from the `relja` branch.
+ *
+ * Join screen -> controller screen with a dynamic joystick (left half) and a DASH button (right half)
+ * with a "cheese wheel" cooldown, context counter, phase status line and vibration on game events.
+ * Room code comes from `?room=` or is typed in; after an unexpected disconnect the phone rejoins
+ * the same room automatically for a while.
+ * Adapted to this codebase: shared/protocol.ts types, shared/socket.ts helpers, nipplejs 1.x API,
+ * and numbers from host/game/config.ts.
  */
 import nipplejs from 'nipplejs';
-import { AGENT, DASH } from '../host/game/config';
-import type { Phase, PhoneToServer, PlayerEventKind, PlayerId, ServerToPhone } from '../shared/protocol';
+import { AGENT, COLORS, DASH } from '../host/game/config';
+import type { Phase, PhoneToServer, ServerToPhone } from '../shared/protocol';
 import { parseMessage, wsUrl } from '../shared/socket';
 
+const DASH_COOLDOWN_MS = DASH.cooldown * 1000;
 const INPUT_INTERVAL_MS = 50; // ~20 Hz
-const NAME_MAX = 12;
+const ACTION_PULSE_MS = 80; // how long `action` stays true for a tap
+const DASH_READY_PATTERN = [30, 40, 30]; // gentle "dash is back" confirmation
+const DASH_PATTERN = [100, 30, 100]; // strong buzz on dash
 const NAME_STORAGE_KEY = 'context-rush.name';
+const ROOM_CODE_LENGTH = 4;
 /** Close reason the server uses when the booth screen goes away (Sockets.kt). */
 const HOST_LEFT_REASON = 'Host left';
 /** After an unexpected disconnect, keep trying to rejoin the same room for this long. */
@@ -24,74 +32,51 @@ const MESSAGES = {
   hostLeft: 'The booth screen disconnected. Scan the new QR code.',
   unreachable: "Can't reach the game. Are you on the booth Wi-Fi?",
   lost: 'Connection lost. Tap JOIN to reconnect.',
+  reconnecting: 'Connection lost — reconnecting…',
   missingRoom: 'Enter the 4-letter room code from the screen',
-  missingName: 'Enter your name',
+  missingName: 'Enter a name',
 } as const;
 
-const STATUS: Record<Phase, string> = {
-  lobby: 'Waiting for the round… (press DASH to start)',
-  playing: 'Go! Collect tokens and commit them!',
-  result: 'Round over! Check the big screen.',
-};
-
-/** navigator.vibrate patterns per game event (CLAUDE.md 2.12). */
-const VIBRATION: Record<PlayerEventKind, number | number[]> = {
-  hit: 200,
-  commit: 50,
-  full: [50, 50, 50],
-  squash: [30, 30, 80],
-};
-
-// ---------- DOM ----------
-
-function el<T extends HTMLElement>(id: string): T {
-  const element = document.getElementById(id);
-  if (!element) throw new Error(`#${id} missing in play.html`);
-  return element as T;
+function byId<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Missing #${id} in play.html`);
+  return el as T;
 }
 
-const ui = {
-  join: el('join'),
-  form: el<HTMLFormElement>('join-form'),
-  roomInput: el<HTMLInputElement>('room-input'),
-  nameInput: el<HTMLInputElement>('name-input'),
-  joinBtn: el<HTMLButtonElement>('join-btn'),
-  error: el('error'),
-  pad: el('pad'),
-  who: el('who'),
-  context: el('context'),
-  contextText: el('context-text'),
-  contextFill: el('context-fill'),
-  stick: el('stick'),
-  dash: el<HTMLButtonElement>('dash'),
-  status: el('status'),
-  flash: el('flash'),
-};
+const joinScreen = byId('join-screen');
+const controllerScreen = byId('controller-screen');
+const roomCodeEl = byId('room-code');
+const roomLine = byId('room-line');
+const roomInput = byId<HTMLInputElement>('room-input');
+const nameInput = byId<HTMLInputElement>('name-input');
+const joinBtn = byId<HTMLButtonElement>('join-btn');
+const joinError = byId('join-error');
+const playerLabel = byId('player-label');
+const contextLabel = byId('context-label');
+const contextFill = byId('context-fill');
+const dashBtn = byId<HTMLButtonElement>('dash-btn');
+const dashLabel = byId('dash-label');
+const dashCooldown = byId('dash-cooldown');
+const statusLine = byId('status-line');
+const joystickZone = byId('joystick-zone');
 
-ui.dash.style.setProperty('--cooldown', `${DASH.cooldown}s`);
-
-// ---------- state ----------
-
-interface Session {
-  socket: WebSocket;
-  room: string;
-  name: string;
-  player: PlayerId | null;
-  color: string;
-  /** Set when the server rejected the join; the close handler then keeps that message. */
-  rejected: boolean;
-}
-
-let session: Session | null = null;
-/** Room and name of the last successful join; used to rejoin after a dropped connection. */
-let lastJoin: { room: string; name: string } | null = null;
+let socket: WebSocket | null = null;
+let color: string = COLORS.slots[0];
+let phase: Phase = 'lobby';
+let carried = 0;
+let maxContext: number = AGENT.contextLimit;
+let cooldownEnd = 0; // performance.now() timestamp; 0 = ready
+let actionPressed = false;
+let joyX = 0;
+let joyY = 0;
+let score = 0;
+let award: string | undefined;
+let joystick: ReturnType<typeof nipplejs.create> | null = null;
+let audioContext: AudioContext | null = null;
+/** Room and name of the current session; kept while reconnecting. */
+let session: { room: string; name: string } | null = null;
 let reconnectUntil = 0;
 let reconnectTimer: number | undefined;
-let phase: Phase = 'lobby';
-let dashReady = true;
-const input = { dx: 0, dy: 0, action: false };
-
-// ---------- storage (private mode can throw) ----------
 
 function loadName(): string {
   try {
@@ -105,220 +90,221 @@ function saveName(name: string): void {
   try {
     localStorage.setItem(NAME_STORAGE_KEY, name);
   } catch {
-    // ignore
+    // private mode: just don't remember the name
   }
 }
 
-// ---------- screens ----------
-
-function showError(message: string): void {
-  ui.error.textContent = message;
+function setAgentColor(c: string): void {
+  color = c;
+  document.documentElement.style.setProperty('--agent-color', c);
 }
 
-function showJoin(error = ''): void {
-  stopReconnect();
-  lastJoin = null;
-  destroyJoystick();
-  resetInput();
-  ui.pad.classList.add('hidden');
-  ui.pad.classList.remove('offline');
-  ui.join.classList.remove('hidden');
-  ui.joinBtn.disabled = false;
-  showError(error);
+function show(el: HTMLElement, visible: boolean): void {
+  el.classList.toggle('hidden', !visible);
 }
 
-/** Dark text on light slot colors (green, yellow), white on the others. */
-function textColorFor(hex: string): string {
-  const value = Number.parseInt(hex.replace('#', ''), 16);
-  if (Number.isNaN(value)) return '#ffffff';
-  const r = (value >> 16) & 0xff;
-  const g = (value >> 8) & 0xff;
-  const b = value & 0xff;
-  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#1e1f22' : '#ffffff';
-}
-
-function showPad(player: PlayerId, color: string, name: string): void {
-  const root = document.documentElement.style;
-  root.setProperty('--agent', color);
-  root.setProperty('--agent-text', textColorFor(color));
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
-
-  const num = ui.who.querySelector('.num');
-  const label = ui.who.querySelector('.name');
-  if (num) num.textContent = `#${player}`;
-  if (label) label.textContent = name;
-
-  ui.join.classList.add('hidden');
-  ui.pad.classList.remove('hidden', 'offline');
-  (document.activeElement as HTMLElement | null)?.blur();
-  createJoystick();
-  void keepScreenOn();
-}
-
-function setPhase(next: Phase, score?: number, award?: string): void {
-  phase = next;
-  ui.pad.dataset.phase = next;
-  if (next === 'result' && award) {
-    ui.status.textContent = `Round over. You are: ${award} (${score ?? 0} committed)`;
-  } else {
-    ui.status.textContent = STATUS[next];
-  }
-  if (next === 'playing') {
-    setContext(0, AGENT.contextLimit);
-    ui.context.classList.remove('hidden');
-  } else {
-    ui.context.classList.add('hidden');
-  }
-  setDashReady(true);
-}
-
-function setContext(carried: number, max: number): void {
-  const safeMax = max > 0 ? max : AGENT.contextLimit;
-  ui.contextText.textContent = `Context ${carried}/${safeMax}`;
-  ui.contextFill.style.width = `${Math.min(100, (carried / safeMax) * 100)}%`;
-  ui.context.classList.toggle('full', carried >= safeMax);
-}
-
-function setDashReady(ready: boolean): void {
-  if (ready === dashReady) return;
-  dashReady = ready;
-  // Restart the refill animation on every new cooldown.
-  ui.dash.classList.remove('cooling');
-  if (!ready) {
-    void ui.dash.offsetWidth;
-    ui.dash.classList.add('cooling');
-  }
-}
-
-function playerEvent(event: PlayerEventKind): void {
+function vibrate(pattern: number | number[]): boolean {
+  if (!('vibrate' in navigator)) return false;
   try {
-    navigator.vibrate?.(VIBRATION[event]);
+    return navigator.vibrate(pattern);
   } catch {
-    // some browsers throw without a user gesture; vibration is optional
+    return false;
   }
-  if (event === 'full') return; // the counter blinks instead
-  ui.flash.className = '';
-  void ui.flash.offsetWidth;
-  ui.flash.className = event;
 }
 
-// ---------- network ----------
+// Unlock the AudioContext during a user gesture (autoplay policies require this).
+function unlockAudio(): void {
+  try {
+    const ctx = (audioContext ??= new AudioContext());
+    if (ctx.state === 'suspended') void ctx.resume();
+  } catch {
+    // audio unavailable; vibration is the primary feedback
+  }
+}
+
+// Soft, short "ready" blip for phones without vibration (kept quiet on purpose).
+function playDashReadySound(): void {
+  try {
+    const ctx = (audioContext ??= new AudioContext());
+    if (ctx.state === 'suspended') void ctx.resume();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.06, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  } catch {
+    // ignore: neither vibration nor audio is available
+  }
+}
+
+function dashReadyFeedback(): void {
+  if (!vibrate(DASH_READY_PATTERN)) playDashReadySound();
+}
+
+function updateStatus(text: string): void {
+  statusLine.textContent = text;
+}
+
+function updateContext(): void {
+  contextLabel.textContent = `Context ${carried}/${maxContext}`;
+  const pct = maxContext > 0 ? Math.min(100, (carried / maxContext) * 100) : 0;
+  contextFill.style.width = `${pct}%`;
+}
+
+function updateDashLabel(): void {
+  dashLabel.textContent = phase === 'lobby' ? 'START' : 'DASH';
+}
+
+function setReadyVisual(ready: boolean): void {
+  dashBtn.classList.toggle('ready', phase === 'playing' && ready);
+}
+
+function startCooldown(): void {
+  cooldownEnd = performance.now() + DASH_COOLDOWN_MS;
+  setReadyVisual(false);
+}
+
+function finishCooldown(): void {
+  if (cooldownEnd === 0) return; // already ready; no feedback
+  cooldownEnd = 0;
+  setReadyVisual(true);
+  dashReadyFeedback();
+}
+
+function tickCooldown(now: number): void {
+  const active = phase === 'playing' && cooldownEnd > 0;
+  if (!active) {
+    dashCooldown.style.opacity = '0';
+    return;
+  }
+  const remaining = Math.max(0, cooldownEnd - now);
+  const bite = (1 - remaining / DASH_COOLDOWN_MS) * 360; // elapsed wedge angle
+  dashCooldown.style.opacity = '1';
+  dashCooldown.style.setProperty('--bite', `${bite}deg`);
+  if (remaining === 0) finishCooldown();
+}
+
+function animationLoop(now: number): void {
+  tickCooldown(now);
+  requestAnimationFrame(animationLoop);
+}
 
 function send(message: PhoneToServer): void {
-  if (session?.socket.readyState === WebSocket.OPEN) session.socket.send(JSON.stringify(message));
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 }
 
 function sendInput(): void {
-  if (session?.player == null) return;
-  send({ type: 'input', dx: round(input.dx), dy: round(input.dy), action: input.action });
+  send({ type: 'input', dx: joyX, dy: joyY, action: actionPressed });
 }
 
-function round(value: number): number {
-  return Math.round(value * 1000) / 1000;
+function sendActionPulse(): void {
+  actionPressed = true;
+  sendInput();
+  window.setTimeout(() => {
+    actionPressed = false;
+    sendInput();
+  }, ACTION_PULSE_MS);
 }
 
-function join(room: string, name: string): void {
-  if (session) {
-    const old = session;
-    session = null;
-    old.socket.close();
-  }
-  window.clearTimeout(reconnectTimer);
-  ui.joinBtn.disabled = true;
-  if (!reconnecting()) showError('');
-
-  const socket = new WebSocket(wsUrl('/ws/player'));
-  const current: Session = { socket, room, name, player: null, color: '', rejected: false };
-  session = current;
-
-  socket.onopen = () => send({ type: 'join', room, name });
-  socket.onmessage = (event) => {
-    const message = parseMessage<ServerToPhone>(event.data);
-    if (message && session === current) handleMessage(current, message);
-  };
-  socket.onclose = (event) => {
-    if (session !== current) return;
-    session = null;
-    onClosed(current, event.reason);
-  };
-}
-
-function onClosed(closed: Session, reason: string): void {
-  if (reason === HOST_LEFT_REASON) {
-    showJoin(MESSAGES.hostLeft);
-  } else if (closed.player != null) {
-    // Dropped while playing (Wi-Fi hiccup, phone locked): rejoin the same room quietly.
-    startReconnect();
-  } else if (reconnecting() && !closed.rejected) {
-    scheduleReconnect();
-  } else if (reconnecting()) {
-    // Rejoin was rejected; handleMessage already chose the message.
-    showJoin(ui.error.textContent ?? MESSAGES.lost);
-  } else if (reconnectUntil > 0) {
-    showJoin(MESSAGES.lost);
-  } else if (!closed.rejected) {
-    showJoin(MESSAGES.unreachable);
-  } else {
-    ui.joinBtn.disabled = false;
-  }
-}
-
-function handleMessage(current: Session, message: ServerToPhone): void {
-  switch (message.type) {
-    case 'joined':
-      current.player = message.player;
-      current.color = message.color;
-      lastJoin = { room: current.room, name: current.name };
+function handleMessage(msg: ServerToPhone): void {
+  switch (msg.type) {
+    case 'joined': {
+      const name = session?.name ?? nameInput.value.trim();
       stopReconnect();
-      showPad(message.player, message.color, current.name);
+      setAgentColor(msg.color);
+      playerLabel.textContent = `P${msg.player} · ${name}`;
+      saveName(name);
+      show(joinScreen, false);
+      show(controllerScreen, true);
+      updateStatus('Waiting for the round… (press DASH to start)');
+      updateContext();
+      updateDashLabel();
+      setupJoystick();
+      break;
+    }
+    case 'room_full':
+      showJoin(MESSAGES.roomFull);
       break;
     case 'room_not_found':
-      current.rejected = true;
-      showError(reconnecting() ? MESSAGES.hostLeft : MESSAGES.roomNotFound);
-      current.socket.close();
-      break;
-    case 'room_full':
-      current.rejected = true;
-      showError(MESSAGES.roomFull);
-      current.socket.close();
+      // While reconnecting, a missing room means the booth screen restarted with a new code.
+      showJoin(reconnecting() ? MESSAGES.hostLeft : MESSAGES.roomNotFound);
       break;
     case 'game_state':
-      setPhase(message.phase, message.score, message.award);
+      phase = msg.phase;
+      if (typeof msg.score === 'number') score = msg.score;
+      if (msg.award) award = msg.award;
+      applyPhase();
       break;
     case 'player_state':
-      if (phase === 'playing') setContext(message.carried, message.max);
-      setDashReady(message.dashReady);
+      carried = msg.carried;
+      maxContext = msg.max;
+      if (msg.dashReady) finishCooldown();
+      else if (cooldownEnd === 0) startCooldown();
+      updateContext();
       break;
     case 'player_event':
-      playerEvent(message.event);
+      if (msg.event === 'hit') vibrate(200);
+      else if (msg.event === 'commit') vibrate(50);
+      else if (msg.event === 'full') vibrate([50, 50, 50]);
+      else if (msg.event === 'squash') vibrate([40, 40]);
       break;
   }
 }
 
-// ---------- reconnect ----------
+function applyPhase(): void {
+  updateDashLabel();
+  cooldownEnd = 0;
+  setReadyVisual(true);
+  if (phase === 'lobby') {
+    updateStatus('Waiting for the round… (press DASH to start)');
+    dashBtn.classList.remove('disabled');
+  } else if (phase === 'playing') {
+    updateStatus('Go! Collect tokens and commit them!');
+    dashBtn.classList.remove('disabled');
+  } else {
+    updateStatus(`Round over. You are: ${award ?? 'Team Player'} (${score} committed)`);
+    dashBtn.classList.add('disabled');
+  }
+}
+
+function setupJoystick(): void {
+  if (joystick) return;
+  const size = Math.max(
+    96,
+    Math.min(150, Math.floor(Math.min(joystickZone.clientWidth, joystickZone.clientHeight) * 0.5)),
+  );
+  joystick = nipplejs.create({
+    zone: joystickZone,
+    mode: 'dynamic', // the joystick appears where you press and hold
+    color,
+    size,
+  });
+  joystick.on('move', (event) => {
+    joyX = Math.max(-1, Math.min(1, event.data.vector.x));
+    // nipplejs y is up-positive; the protocol wants down-positive.
+    joyY = Math.max(-1, Math.min(1, -event.data.vector.y));
+  });
+  joystick.on('end', () => {
+    joyX = 0;
+    joyY = 0;
+  });
+}
+
+// ---------- connection ----------
+
+function normalizeRoom(value: string): string {
+  return value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, ROOM_CODE_LENGTH);
+}
 
 function reconnecting(): boolean {
   return reconnectUntil > Date.now();
-}
-
-function startReconnect(): void {
-  if (!lastJoin) {
-    showJoin(MESSAGES.lost);
-    return;
-  }
-  resetInput();
-  reconnectUntil = Date.now() + RECONNECT_WINDOW_MS;
-  ui.pad.classList.add('offline');
-  ui.status.textContent = 'Connection lost. Reconnecting…';
-  join(lastJoin.room, lastJoin.name);
-}
-
-function scheduleReconnect(): void {
-  window.clearTimeout(reconnectTimer);
-  reconnectTimer = window.setTimeout(() => {
-    if (lastJoin && reconnecting()) join(lastJoin.room, lastJoin.name);
-    else showJoin(MESSAGES.lost);
-  }, RECONNECT_DELAY_MS);
 }
 
 function stopReconnect(): void {
@@ -326,136 +312,127 @@ function stopReconnect(): void {
   window.clearTimeout(reconnectTimer);
 }
 
-setInterval(sendInput, INPUT_INTERVAL_MS);
-
-// ---------- joystick ----------
-
-let joystick: ReturnType<typeof nipplejs.create> | null = null;
-
-function resetInput(): void {
-  input.dx = 0;
-  input.dy = 0;
-  input.action = false;
-  ui.dash.classList.remove('pressed');
-}
-
-function createJoystick(): void {
-  destroyJoystick();
-  const rect = ui.stick.getBoundingClientRect();
-  const size = Math.max(100, Math.min(180, Math.min(rect.width, rect.height) * 0.6));
-  joystick = nipplejs.create({
-    zone: ui.stick,
-    mode: 'static',
-    position: { left: '50%', top: '50%' },
-    size,
-    color: { front: session?.color || '#ffffff', back: 'rgba(255, 255, 255, 0.12)' },
-    restOpacity: 0.8,
-  });
-  joystick.on('move', (event) => {
-    const { x, y } = event.data.vector;
-    // nipplejs vector is up-positive; the protocol uses screen coordinates (+y = down).
-    input.dx = Math.max(-1, Math.min(1, x));
-    input.dy = Math.max(-1, Math.min(1, -y));
-  });
-  joystick.on('end', () => {
-    input.dx = 0;
-    input.dy = 0;
-    sendInput();
-  });
-}
-
-function destroyJoystick(): void {
-  joystick?.destroy();
-  joystick = null;
-  input.dx = 0;
-  input.dy = 0;
-}
-
-let resizeTimer: number | undefined;
-window.addEventListener('resize', () => {
-  window.clearTimeout(resizeTimer);
-  resizeTimer = window.setTimeout(() => {
-    if (joystick) createJoystick();
-  }, 150);
-});
-
-// ---------- DASH button ----------
-
-function setAction(pressed: boolean): void {
-  if (input.action === pressed) return;
-  input.action = pressed;
-  ui.dash.classList.toggle('pressed', pressed);
-  sendInput(); // send edges immediately, don't wait for the next tick
-}
-
-ui.dash.addEventListener('pointerdown', (event) => {
-  event.preventDefault();
-  ui.dash.setPointerCapture(event.pointerId);
-  setAction(true);
-});
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
-  ui.dash.addEventListener(type, () => setAction(false));
-}
-ui.dash.addEventListener('contextmenu', (event) => event.preventDefault());
-
-// ---------- screen wake lock (best effort) ----------
-
-let wakeLock: WakeLockSentinel | null = null;
-
-async function keepScreenOn(): Promise<void> {
-  if (wakeLock || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
-  try {
-    wakeLock = await navigator.wakeLock.request('screen');
-    wakeLock.addEventListener('release', () => {
-      wakeLock = null;
-    });
-  } catch {
-    // not allowed (e.g. low battery); the game still works
-  }
-}
-
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') {
-    resetInput();
-    return;
-  }
-  if (session?.player != null) void keepScreenOn();
-  // Timers are throttled while the phone is locked: retry right away when it comes back.
-  else if (!session && lastJoin) startReconnect();
-});
-
-// No pinch zoom / double-tap zoom on iOS.
-document.addEventListener('gesturestart', (event) => event.preventDefault());
-document.addEventListener('dblclick', (event) => event.preventDefault());
-
-// ---------- join form ----------
-
-const params = new URLSearchParams(location.search);
-ui.roomInput.value = (params.get('room') ?? '').trim().toUpperCase().slice(0, 4);
-ui.nameInput.value = loadName().slice(0, NAME_MAX);
-
-ui.roomInput.addEventListener('input', () => {
-  ui.roomInput.value = ui.roomInput.value.toUpperCase().replace(/[^A-Z]/g, '');
-});
-
-ui.form.addEventListener('submit', (event) => {
-  event.preventDefault();
-  const room = ui.roomInput.value.trim().toUpperCase();
-  const name = ui.nameInput.value.trim().slice(0, NAME_MAX);
-  if (room.length !== 4) {
-    showError(MESSAGES.missingRoom);
-    ui.roomInput.focus();
-    return;
-  }
-  if (!name) {
-    showError(MESSAGES.missingName);
-    ui.nameInput.focus();
-    return;
-  }
-  saveName(name);
+/** Back to the join screen (rejected, host gone or reconnect gave up). */
+function showJoin(error: string): void {
   stopReconnect();
-  join(room, name);
-});
+  session = null;
+  const ws = socket;
+  socket = null;
+  ws?.close();
+  joyX = 0;
+  joyY = 0;
+  actionPressed = false;
+  phase = 'lobby';
+  show(controllerScreen, false);
+  show(joinScreen, true);
+  joinBtn.disabled = false;
+  joinError.textContent = error;
+}
 
-showJoin();
-if (!ui.roomInput.value) ui.roomInput.focus();
+function connect(room: string, name: string): void {
+  window.clearTimeout(reconnectTimer);
+  let opened = false;
+  const ws = new WebSocket(wsUrl('/ws/player'));
+  socket = ws;
+  ws.onopen = () => {
+    opened = true;
+    send({ type: 'join', room, name });
+  };
+  ws.onmessage = (ev) => {
+    if (socket !== ws) return;
+    const msg = parseMessage<ServerToPhone>(ev.data);
+    if (msg) handleMessage(msg);
+  };
+  ws.onclose = (ev) => {
+    if (socket !== ws) return; // replaced or closed on purpose
+    socket = null;
+    joyX = 0;
+    joyY = 0;
+    actionPressed = false;
+    if (ev.reason === HOST_LEFT_REASON) {
+      showJoin(MESSAGES.hostLeft);
+      return;
+    }
+    const wasPlaying = !controllerScreen.classList.contains('hidden');
+    if (session && (wasPlaying || reconnecting())) {
+      if (reconnectUntil === 0) reconnectUntil = Date.now() + RECONNECT_WINDOW_MS;
+      if (reconnecting()) {
+        updateStatus(MESSAGES.reconnecting);
+        const { room: r, name: n } = session;
+        reconnectTimer = window.setTimeout(() => connect(r, n), RECONNECT_DELAY_MS);
+        return;
+      }
+      showJoin(MESSAGES.lost);
+      return;
+    }
+    showJoin(opened ? MESSAGES.lost : MESSAGES.unreachable);
+  };
+}
+
+function init(): void {
+  const urlRoom = normalizeRoom(new URLSearchParams(location.search).get('room') ?? '');
+  roomCodeEl.textContent = urlRoom || '—';
+  // No code in the link (typed URL): let the player type it.
+  show(roomLine, urlRoom !== '');
+  show(roomInput, urlRoom === '');
+  nameInput.value = loadName();
+
+  roomInput.addEventListener('input', () => {
+    roomInput.value = normalizeRoom(roomInput.value);
+    joinError.textContent = '';
+  });
+
+  joinBtn.addEventListener('click', () => {
+    const room = urlRoom || normalizeRoom(roomInput.value);
+    const name = nameInput.value.trim();
+    if (room.length !== ROOM_CODE_LENGTH) {
+      joinError.textContent = MESSAGES.missingRoom;
+      return;
+    }
+    if (!name) {
+      joinError.textContent = MESSAGES.missingName;
+      return;
+    }
+    unlockAudio();
+    joinBtn.disabled = true;
+    joinError.textContent = '';
+    stopReconnect();
+    session = { room, name };
+    connect(room, name);
+  });
+
+  roomInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') nameInput.focus();
+  });
+
+  nameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') joinBtn.click();
+  });
+
+  dashBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    unlockAudio();
+    if (phase === 'lobby') {
+      sendActionPulse(); // host reads this as "start the round"
+      return;
+    }
+    if (phase !== 'playing' || cooldownEnd > 0) return;
+    sendActionPulse();
+    startCooldown();
+    vibrate(DASH_PATTERN); // strong feedback on dash
+  });
+
+  const endAction = (): void => {
+    if (actionPressed) {
+      actionPressed = false;
+      sendInput();
+    }
+  };
+  dashBtn.addEventListener('pointerup', endAction);
+  dashBtn.addEventListener('pointercancel', endAction);
+
+  window.setInterval(sendInput, INPUT_INTERVAL_MS);
+  requestAnimationFrame(animationLoop);
+}
+
+init();

@@ -237,7 +237,7 @@ export class LobbyScene extends Phaser.Scene {
       const name = this.add
         .text(CARDS.x + 96, cy - 14, player ? player.name : 'Waiting for agent…', {
           fontFamily: FONT,
-          fontSize: '24px',
+          fontSize: '22px',
           fontStyle: player ? 'bold' : 'normal',
           color: player ? COLORS.text : COLORS.muted,
         })

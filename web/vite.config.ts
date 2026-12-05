@@ -14,6 +14,8 @@ export default defineConfig({
     // Served by Ktor as static resources (see Application.kt).
     outDir: resolve(import.meta.dirname, '../server/src/main/resources/static'),
     emptyOutDir: true,
+    // Phaser alone is ~1.2 MB minified; one chunk is fine for a LAN booth game.
+    chunkSizeWarningLimit: 2000,
     rollupOptions: {
       input: {
         host: resolve(import.meta.dirname, 'host.html'),

@@ -44,4 +44,6 @@ kotlin {
 
 application {
     mainClass.set("com.hackathon.ApplicationKt")
+    // Netty loads native transports; without this, newer JDKs print a restricted-method warning.
+    applicationDefaultJvmArgs = listOf("--enable-native-access=ALL-UNNAMED")
 }

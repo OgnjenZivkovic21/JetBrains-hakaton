@@ -4,6 +4,8 @@ import { assignAwards, awardReason } from '../awards';
 import { pickLine } from '../banter';
 import { COLORS, ROUND, SCORING, UI } from '../game/config';
 import { SCENES, type AgentResult, type RoundEndPayload } from '../game/types';
+import { saveRound } from '../ui/leaderboard';
+import { sfx } from '../ui/Sound';
 
 const FONT = '"JetBrains Mono", "Fira Code", Consolas, monospace';
 const BAR = { x: 240, y: 190, width: 800, height: 26 } as const;
@@ -38,6 +40,19 @@ export class ResultScene extends Phaser.Scene {
     this.tweens.add({ targets: title, scale: 1, alpha: 1, duration: 500, ease: 'Back.Out' });
 
     this.drawProgress(fraction);
+    sfx.result(fraction >= SCORING.knownIssuesAt);
+    const rank = data.agents.length > 0 ? saveRound(Math.floor(fraction * 100), data.agents.map((a) => a.name)) : null;
+    if (rank !== null) {
+      const rankText = this.add
+        .text(640, 548, rank === 1 ? "New #1 on today's leaderboard!" : `#${rank} on today's leaderboard`, {
+          fontFamily: FONT,
+          fontSize: '20px',
+          fontStyle: 'bold',
+          color: '#FCF84A',
+        })
+        .setOrigin(0.5);
+      this.tweens.add({ targets: rankText, alpha: 0.4, duration: 600, yoyo: true, repeat: -1 });
+    }
     this.drawAgents(data.agents);
     this.drawQuote(data.agents);
 

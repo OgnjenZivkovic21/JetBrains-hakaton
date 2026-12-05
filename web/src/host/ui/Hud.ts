@@ -1,11 +1,26 @@
 /* HUD (Role C). Created by GameScene; driven only by bus events (progress, timer, ...). */
 import Phaser from 'phaser';
-import { ARENA, COLORS, ROUND, SCORING } from '../game/config';
+import { ARENA, COLORS, FX, ROUND, SCORING } from '../game/config';
 import { onScene } from '../game/events';
+import type { MilestoneName } from '../game/types';
+import { sfx } from './Sound';
 
 const FONT = '"JetBrains Mono", "Fira Code", Consolas, monospace';
 const BAR = { x: 150, y: 22, width: 760, height: 20 } as const;
 const DEPTH = 1000;
+const CONFETTI_KEY = 'hud-confetti';
+const CONFETTI_COLORS = [0xff318c, 0x21d789, 0x087cfa, 0xfcf84a, 0x9775f8, 0xffffff];
+
+const MILESTONE_BANNERS: Record<MilestoneName, { text: string; color: string }> = {
+  MVP: { text: 'MVP reached!', color: '#FF318C' },
+  Beta: { text: 'Beta reached!', color: '#087CFA' },
+  Release: { text: 'Release! Ship it!', color: '#21D789' },
+};
+
+interface Banner {
+  text: string;
+  color: string;
+}
 
 export class Hud {
   private readonly bar: Phaser.GameObjects.Graphics;
@@ -15,6 +30,11 @@ export class Hud {
   private readonly warningText: Phaser.GameObjects.Text;
   private warningTween: Phaser.Tweens.Tween | null = null;
   private lastKickoffSecond = -1;
+  private readonly bannerQueue: Banner[] = [];
+  private bannerBusy = false;
+  private readonly bannerText: Phaser.GameObjects.Text;
+  private readonly crunchEdges: Phaser.GameObjects.Graphics;
+  private readonly confetti: Phaser.GameObjects.Particles.ParticleEmitter;
 
   constructor(private readonly scene: Phaser.Scene) {
     const strip = scene.add.graphics().setDepth(DEPTH);
@@ -78,6 +98,47 @@ export class Hud {
       .setDepth(DEPTH)
       .setVisible(false);
 
+    this.bannerText = scene.add
+      .text(ARENA.width / 2, 150, '', {
+        fontFamily: FONT,
+        fontSize: '40px',
+        fontStyle: 'bold',
+        color: COLORS.text,
+        backgroundColor: 'rgba(30, 31, 34, 0.85)',
+        padding: { x: 24, y: 10 },
+      })
+      .setOrigin(0.5)
+      .setDepth(DEPTH + 2)
+      .setVisible(false);
+
+    this.crunchEdges = scene.add.graphics().setDepth(DEPTH - 1).setVisible(false);
+    for (let i = 0; i < 6; i++) {
+      this.crunchEdges.lineStyle(6, 0xff3b3b, 0.5 - i * 0.08);
+      const inset = 3 + i * 6;
+      this.crunchEdges.strokeRect(inset, ARENA.hudHeight + inset, ARENA.width - 2 * inset, ARENA.height - ARENA.hudHeight - 2 * inset);
+    }
+
+    if (!scene.textures.exists(CONFETTI_KEY)) {
+      const tex = scene.make.graphics({ x: 0, y: 0 }, false);
+      tex.fillStyle(0xffffff, 1);
+      tex.fillRect(0, 0, 10, 5);
+      tex.generateTexture(CONFETTI_KEY, 10, 5);
+      tex.destroy();
+    }
+    this.confetti = scene.add
+      .particles(0, 0, CONFETTI_KEY, {
+        speed: { min: 200, max: 520 },
+        angle: { min: 220, max: 320 },
+        gravityY: 600,
+        lifespan: 2200,
+        rotate: { start: 0, end: 720 },
+        scale: { min: 0.6, max: 1.2 },
+        alpha: { start: 1, end: 0.2 },
+        tint: CONFETTI_COLORS,
+        emitting: false,
+      })
+      .setDepth(DEPTH + 1);
+
     this.drawBar(0, 1);
 
     onScene(scene, 'progress', ({ value, target }) => this.drawBar(value, target));
@@ -86,6 +147,83 @@ export class Hud {
       else this.showSprint(remaining);
     });
     onScene(scene, 'roundEnd', () => this.setWarning(false));
+
+    onScene(scene, 'milestone', ({ name }) => {
+      const b = MILESTONE_BANNERS[name];
+      this.banner(b.text, b.color);
+      this.burstConfetti(name === 'Release' ? FX.confettiRelease : FX.confettiMilestone);
+      sfx.milestone();
+    });
+    onScene(scene, 'featureShipped', ({ name }) => {
+      this.banner(`Shipped: ${name}!`, '#9775F8');
+      sfx.shipped();
+    });
+    onScene(scene, 'codeReview', () => {
+      this.banner('Reviewer requested changes!', '#FCF84A');
+      sfx.review();
+    });
+    onScene(scene, 'crunch', () => {
+      this.banner('Who scheduled this deadline? Commits x2', COLORS.danger);
+      this.startCrunch();
+      sfx.alarm();
+    });
+
+    onScene(scene, 'tokenPicked', () => sfx.pickup());
+    onScene(scene, 'committed', ({ amount }) => {
+      if (amount > 0) sfx.commit();
+    });
+    onScene(scene, 'contextFull', () => sfx.contextFull());
+    onScene(scene, 'hit', () => sfx.hit());
+    onScene(scene, 'squash', () => sfx.squash());
+  }
+
+  // ---------- banners, confetti, crunch ----------
+
+  /** Queues a banner; banners are shown one after another. */
+  banner(text: string, color: string): void {
+    this.bannerQueue.push({ text, color });
+    if (!this.bannerBusy) this.nextBanner();
+  }
+
+  private nextBanner(): void {
+    const next = this.bannerQueue.shift();
+    if (!next) {
+      this.bannerBusy = false;
+      return;
+    }
+    this.bannerBusy = true;
+    const t = this.bannerText;
+    t.setText(next.text).setColor(next.color).setVisible(true).setAlpha(0).setScale(0.6);
+    this.scene.tweens.chain({
+      targets: t,
+      tweens: [
+        { alpha: 1, scale: 1, duration: 220, ease: 'Back.Out' },
+        { alpha: 1, duration: FX.bannerTime * 1000 },
+        { alpha: 0, y: 130, duration: 250 },
+      ],
+      onComplete: () => {
+        t.setVisible(false).setY(150);
+        this.nextBanner();
+      },
+    });
+  }
+
+  private burstConfetti(count: number): void {
+    const half = Math.ceil(count / 2);
+    this.confetti.explode(half, ARENA.width * 0.25, ARENA.height);
+    this.confetti.explode(count - half, ARENA.width * 0.75, ARENA.height);
+  }
+
+  private startCrunch(): void {
+    this.crunchEdges.setVisible(true).setAlpha(0.2);
+    this.scene.tweens.add({
+      targets: this.crunchEdges,
+      alpha: 1,
+      duration: (FX.crunchPulse * 1000) / 2,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.InOut',
+    });
   }
 
   // ---------- progress ----------
@@ -134,6 +272,7 @@ export class Hud {
     this.timerText.setText(this.formatTime(ROUND.sprint));
     if (second === this.lastKickoffSecond) return;
     this.lastKickoffSecond = second;
+    sfx.countdown(false);
     this.kickoffText.setText(`Sprint starts in\n${second}…`).setVisible(true).setScale(1.25);
     this.scene.tweens.add({ targets: this.kickoffText, scale: 1, duration: 250, ease: 'Back.Out' });
   }
@@ -141,6 +280,7 @@ export class Hud {
   private showSprint(remaining: number): void {
     if (this.kickoffText.visible) {
       this.kickoffText.setText('GO!').setScale(1.3);
+      sfx.countdown(true);
       this.scene.tweens.add({
         targets: this.kickoffText,
         scale: 1,

@@ -180,3 +180,19 @@ export const UI = {
   /** Distance of a speech bubble above the agent's edge. */
   bubbleGap: 10,
 } as const;
+
+export const FX = {
+  /** Banner on screen time (s), queued so banners never overlap. */
+  bannerTime: 1.8,
+  confettiMilestone: 70,
+  confettiRelease: 160,
+  /** Crunch red edge pulse period (s). */
+  crunchPulse: 0.6,
+  /** Min seconds between token pickup sounds (avoid a buzz on magnet pulls). */
+  pickupSoundGap: 0.05,
+} as const;
+
+export const SOUND = {
+  volume: 0.25,
+  storageKey: 'context-rush.muted',
+} as const;

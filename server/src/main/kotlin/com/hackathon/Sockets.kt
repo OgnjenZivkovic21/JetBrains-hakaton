@@ -34,7 +34,7 @@ fun Route.gameSockets() {
             room?.let { closed ->
                 Rooms.remove(closed)
                 log.info("Room ${closed.code} closed")
-                for (player in closed.players()) {
+                for (player in closed.close()) {
                     runCatching { player.session.close(CloseReason(CloseReason.Codes.GOING_AWAY, "Host left")) }
                 }
             }
@@ -58,7 +58,7 @@ fun Route.gameSockets() {
                         val name = message.name.trim().take(MAX_NAME_LENGTH).ifEmpty { "Agent" }
                         val joined = found.join(name, this)
                         if (joined == null) {
-                            sendSafely(encode(RoomFull))
+                            sendSafely(encode(if (found.closed) RoomNotFound else RoomFull))
                             continue
                         }
                         room = found
@@ -71,6 +71,7 @@ fun Route.gameSockets() {
                     is PhoneInput -> {
                         val r = room ?: continue
                         val p = player ?: continue
+                        if (r.closed) continue
                         r.sendToHost(
                             HostInput(p.id, message.dx.clampUnit(), message.dy.clampUnit(), message.action),
                         )

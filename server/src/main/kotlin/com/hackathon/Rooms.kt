@@ -25,7 +25,14 @@ class Room(val code: String, val host: WebSocketSession) {
     @Volatile
     var phase: Phase = Phase.LOBBY
 
+    /** Set when the host leaves; a closed room accepts no more players. */
+    @Volatile
+    var closed: Boolean = false
+        private set
+
+    /** Returns the new player, or null if the room is full or closed (check [closed] to tell them apart). */
     suspend fun join(name: String, session: WebSocketSession): PlayerConn? = mutex.withLock {
+        if (closed) return null
         val index = slots.indexOfFirst { it == null }
         if (index < 0) return null
         PlayerConn(index + 1, name, SLOT_COLORS[index], session).also { slots[index] = it }
@@ -38,6 +45,12 @@ class Room(val code: String, val host: WebSocketSession) {
     suspend fun player(id: Int): PlayerConn? = mutex.withLock { slots.getOrNull(id - 1) }
 
     suspend fun players(): List<PlayerConn> = mutex.withLock { slots.filterNotNull() }
+
+    /** Marks the room closed and returns the players that were still in it. */
+    suspend fun close(): List<PlayerConn> = mutex.withLock {
+        closed = true
+        slots.filterNotNull()
+    }
 
     suspend fun sendToHost(message: ServerToHost) = host.sendSafely(encode(message))
 }

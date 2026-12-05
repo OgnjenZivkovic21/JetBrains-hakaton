@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Context Rush — Controller</title>
+    <style>
+      :root {
+        --agent-color: #ff318c;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #1e1f22;
+        color: #e8e8ea;
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-tap-highlight-color: transparent;
+        overflow: hidden;
+      }
+
+      .screen {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .hidden {
+        display: none !important;
+      }
+
+      /* ---- Join screen ---- */
+      #join-screen {
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 24px;
+        text-align: center;
+      }
+      #join-screen h1 {
+        font-size: clamp(24px, 6vw, 34px);
+        margin: 0 0 4px;
+        letter-spacing: 1px;
+      }
+      #join-screen .room {
+        font-size: 15px;
+        color: #9a9a9e;
+        margin: 0 0 10px;
+      }
+      #name-input {
+        width: min(80vw, 320px);
+        padding: 14px 16px;
+        font-size: 18px;
+        border: 2px solid #3c3c42;
+        border-radius: 12px;
+        background: #2b2d31;
+        color: #ffffff;
+        outline: none;
+        text-align: center;
+      }
+      #name-input:focus {
+        border-color: var(--agent-color);
+      }
+      #join-error {
+        color: #ff5c7a;
+        min-height: 1.3em;
+        font-size: 14px;
+      }
+      #join-btn {
+        width: min(80vw, 320px);
+        padding: 15px;
+        font-size: 20px;
+        font-weight: 700;
+        border: none;
+        border-radius: 12px;
+        background: var(--agent-color);
+        color: #101012;
+        cursor: pointer;
+      }
+      #join-btn:disabled {
+        opacity: 0.5;
+      }
+
+      /* ---- Controller screen ---- */
+      #topbar {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+        background: var(--agent-color);
+        color: #101012;
+        font-weight: 700;
+      }
+      #topbar .row {
+        display: flex;
+        justify-content: space-between;
+        font-size: 15px;
+      }
+      #context-bar {
+        height: 7px;
+        border-radius: 4px;
+        background: rgba(0, 0, 0, 0.25);
+        overflow: hidden;
+      }
+      #context-fill {
+        height: 100%;
+        width: 0%;
+        background: #101012;
+        border-radius: 4px;
+        transition: width 0.2s ease;
+      }
+
+      #pad {
+        flex: 1;
+        display: flex;
+        min-height: 0;
+      }
+      #joystick-zone {
+        flex: 1 1 50%;
+        position: relative;
+        min-width: 0;
+      }
+      #dash-zone {
+        flex: 1 1 50%;
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      #dash-btn {
+        position: relative;
+        width: min(44vw, 44vh, 180px);
+        height: min(44vw, 44vh, 180px);
+        border-radius: 50%;
+        border: none;
+        background: var(--agent-color);
+        color: #101012;
+        font-size: clamp(20px, 5vw, 26px);
+        font-weight: 800;
+        letter-spacing: 1px;
+        cursor: pointer;
+        outline: none;
+        overflow: hidden;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+      }
+      #dash-btn:active {
+        transform: scale(0.96);
+      }
+      #dash-btn.disabled {
+        opacity: 0.35;
+      }
+
+      /* Pac-man "cheese wheel" cooldown: a bite grows clockwise over the button. */
+      #dash-cooldown {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        background: conic-gradient(rgba(16, 16, 18, 0.85) var(--bite, 0deg), transparent 0deg);
+        pointer-events: none;
+        opacity: 0;
+      }
+      #dash-label {
+        position: relative;
+        z-index: 2;
+      }
+
+      #status-line {
+        padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+        text-align: center;
+        font-size: 14px;
+        color: #c8c8cc;
+        background: #232428;
+      }
+
+      /* Landscape: shrink the chrome so the pad keeps as much room as possible. */
+      @media (orientation: landscape) {
+        #topbar {
+          padding: 6px 14px;
+          gap: 4px;
+        }
+        #topbar .row {
+          font-size: 13px;
+        }
+        #context-bar {
+          height: 6px;
+        }
+        #status-line {
+          padding: 8px 14px;
+          font-size: 12px;
+        }
+        #dash-btn {
+          width: min(38vw, 40vh, 160px);
+          height: min(38vw, 40vh, 160px);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="join-screen" class="screen">
+      <h1>Context Rush</h1>
+      <p class="room">Room <span id="room-code">—</span></p>
+      <input id="name-input" maxlength="12" placeholder="Your name" autocomplete="off" />
+      <div id="join-error"></div>
+      <button id="join-btn" type="button">JOIN</button>
+    </div>
+
+    <div id="controller-screen" class="screen hidden">
+      <header id="topbar">
+        <div class="row">
+          <span id="player-label">P1 · Player</span>
+          <span id="context-label">Context 0/40</span>
+        </div>
+        <div id="context-bar"><div id="context-fill"></div></div>
+      </header>
+      <main id="pad">
+        <div id="joystick-zone"></div>
+        <div id="dash-zone">
+          <button id="dash-btn" type="button">
+            <span id="dash-label">DASH</span>
+            <div id="dash-cooldown"></div>
+          </button>
+        </div>
+      </main>
+      <footer id="status-line">Waiting for the round…</footer>
+    </div>
+
+    <script type="module" src="/src/controller/main.ts"></script>
+  </body>
+</html>

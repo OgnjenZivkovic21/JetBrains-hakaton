@@ -50,6 +50,9 @@ export const TOKENS = {
   floorCount: 25,
   radius: 6,
   minSpawnDistanceFromAgent: 60,
+  /** Keep new tokens this far from the arena edges. */
+  spawnMargin: 24,
+  spawnAttempts: 40,
   streakCount: 5,
   streakWindow: 2,
 } as const;
@@ -67,6 +70,8 @@ export const COMMIT = {
   codeReviewAt: 30,
   codeReviewBlink: 3,
   codeReviewMinMove: 300,
+  /** Code review: new spot keeps this margin from the arena edges. */
+  edgeMargin: 40,
   /** Minimum drained tokens for the `commit` banter line. */
   banterMinAmount: 10,
 } as const;
@@ -85,6 +90,8 @@ export const BUGS = {
   /** After hitting an agent the bug flies away at this speed for bounceTime seconds. */
   bounceSpeed: 220,
   bounceTime: 0.5,
+  /** Splat effect after a squash. */
+  splatTime: 0.4,
 } as const;
 
 export const ROUND = {
@@ -163,4 +170,13 @@ export const BANTER = {
 export const LEADERBOARD = {
   size: 5,
   storageKey: 'context-rush.leaderboard',
+} as const;
+
+export const UI = {
+  /** Seconds after a scene opens during which SPACE / phone DASH are ignored (avoids double starts). */
+  inputGuard: 1,
+  /** Seconds between intro lines during kickoff. */
+  introStagger: 0.9,
+  /** Distance of a speech bubble above the agent's edge. */
+  bubbleGap: 10,
 } as const;

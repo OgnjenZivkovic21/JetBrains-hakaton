@@ -11,6 +11,9 @@ export const ARENA = {
   /** Height reserved at the top for the HUD (progress bar, timer). */
   hudHeight: 56,
   spawnInset: 120,
+  /** Faint code-editor grid in the background. */
+  gridSize: 40,
+  gridColor: 0x2b2d30,
 } as const;
 
 export const COLORS = {
@@ -32,6 +35,8 @@ export const AGENT = {
   minSpeedFactor: 0.45,
   contextLimit: 40,
   invulnerableTime: 1.5,
+  /** Blink toggles per second while invulnerable. */
+  invulnerableBlinkRate: 10,
   collideBanterCooldown: 3,
 } as const;
 
@@ -77,6 +82,9 @@ export const BUGS = {
   wanderTurnEvery: 2,
   squashProgress: 5,
   respawnDelay: 3,
+  /** After hitting an agent the bug flies away at this speed for bounceTime seconds. */
+  bounceSpeed: 220,
+  bounceTime: 0.5,
 } as const;
 
 export const ROUND = {

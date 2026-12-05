@@ -1,0 +1,143 @@
+/*
+ * ALL tunable numbers (CLAUDE.md section 2). Never inline them elsewhere.
+ * Times are in seconds, distances in logical pixels, speeds in px/s.
+ * Owner: Role B. Role C may add its own sections at the bottom (features, power-ups, UI).
+ */
+
+export const ARENA = {
+  width: 1280,
+  height: 720,
+  background: 0x1e1f22,
+  /** Height reserved at the top for the HUD (progress bar, timer). */
+  hudHeight: 56,
+  spawnInset: 120,
+} as const;
+
+export const COLORS = {
+  slots: ['#FF318C', '#21D789', '#087CFA', '#FCF84A'],
+  token: 0x7ff5ff,
+  droppedToken: 0xff9f1c,
+  bug: 0xe5484d,
+  commitZone: 0x21d789,
+  text: '#dfe1e5',
+  muted: '#8c8f96',
+  danger: '#ff5c5c',
+} as const;
+
+export const AGENT = {
+  baseRadius: 18,
+  radiusPerToken: 1.0,
+  baseSpeed: 280,
+  slowPerToken: 0.02,
+  minSpeedFactor: 0.45,
+  contextLimit: 40,
+  invulnerableTime: 1.5,
+  collideBanterCooldown: 3,
+} as const;
+
+export const DASH = {
+  speedMultiplier: 3,
+  duration: 0.3,
+  cooldown: 2,
+} as const;
+
+export const TOKENS = {
+  floorCount: 25,
+  radius: 6,
+  minSpawnDistanceFromAgent: 60,
+  streakCount: 5,
+  streakWindow: 2,
+} as const;
+
+export const DROPPED = {
+  scatterRadius: 80,
+  lifetime: 10,
+} as const;
+
+export const COMMIT = {
+  radius: 70,
+  drainPerSecond: 8,
+  pointsPerToken: 1,
+  crunchPointsPerToken: 2,
+  codeReviewAt: 30,
+  codeReviewBlink: 3,
+  codeReviewMinMove: 300,
+  /** Minimum drained tokens for the `commit` banter line. */
+  banterMinAmount: 10,
+} as const;
+
+export const BUGS = {
+  radius: 16,
+  startCount: 2,
+  addEvery: 15,
+  maxCount: 6,
+  chaseThreshold: 10,
+  chaseSpeed: 110,
+  wanderSpeed: 80,
+  wanderTurnEvery: 2,
+  squashProgress: 5,
+  respawnDelay: 3,
+} as const;
+
+export const ROUND = {
+  kickoff: 3,
+  sprint: 75,
+  result: 15,
+  crunchLast: 15,
+  commitWarningLast: 10,
+  lobbyAutoStart: 10,
+} as const;
+
+export const SCORING = {
+  baseTarget: 80,
+  targetPerPlayer: 40,
+  keyboardPlayers: 2,
+  milestones: [
+    { name: 'MVP', fraction: 0.3 },
+    { name: 'Beta', fraction: 0.6 },
+    { name: 'Release', fraction: 1.0 },
+  ],
+  shippedAt: 1.0,
+  knownIssuesAt: 0.6,
+} as const;
+
+export function targetFor(players: number): number {
+  return SCORING.baseTarget + SCORING.targetPerPlayer * players;
+}
+
+// ---------- Role C ----------
+
+export const FEATURES = {
+  firstAt: 15,
+  every: 20,
+  width: 100,
+  height: 60,
+  shipTime: 2,
+  soloShipTime: 5,
+  minAgents: 2,
+  lifetime: 15,
+  progress: 15,
+  names: ['Dark mode', 'Login page', 'Search', 'Dark mode v2', 'Settings', 'Onboarding', 'Export to PDF', 'AI button'],
+} as const;
+
+export const POWERUPS = {
+  every: 18,
+  lifetime: 10,
+  effect: 5,
+  radius: 16,
+  coffeeSpeed: 1.5,
+  magnetRange: 150,
+  magnetPull: 320,
+} as const;
+
+export const BANTER = {
+  maxChars: 40,
+  visible: 2,
+  perAgentCooldown: 3,
+  maxOnScreen: 2,
+} as const;
+
+export const LEADERBOARD = {
+  size: 5,
+  storageKey: 'context-rush.leaderboard',
+} as const;

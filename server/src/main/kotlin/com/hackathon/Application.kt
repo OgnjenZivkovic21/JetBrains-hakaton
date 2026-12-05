@@ -24,6 +24,7 @@ fun Application.module() {
     }
     routing {
         // Vite build output (npm run build). "/" opens the booth screen.
+        gameSockets()
         staticResources("/", "static", index = "host.html")
     }
 }

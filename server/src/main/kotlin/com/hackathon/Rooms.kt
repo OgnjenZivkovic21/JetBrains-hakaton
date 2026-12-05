@@ -1,0 +1,70 @@
+package com.hackathon
+
+import io.ktor.websocket.Frame
+import io.ktor.websocket.WebSocketSession
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
+
+const val MAX_PLAYERS = 4
+const val MAX_NAME_LENGTH = 12
+
+/** Slot colors 1..4 (CLAUDE.md section 2.2). */
+val SLOT_COLORS = listOf("#FF318C", "#21D789", "#087CFA", "#FCF84A")
+
+/** Letters that are hard to confuse when typed or read aloud (no I, O). */
+private const val CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+class PlayerConn(val id: Int, val name: String, val color: String, val session: WebSocketSession)
+
+class Room(val code: String, val host: WebSocketSession) {
+    private val mutex = Mutex()
+    private val slots = arrayOfNulls<PlayerConn>(MAX_PLAYERS)
+
+    /** Last phase announced by the host, sent to phones that join late. */
+    @Volatile
+    var phase: Phase = Phase.LOBBY
+
+    suspend fun join(name: String, session: WebSocketSession): PlayerConn? = mutex.withLock {
+        val index = slots.indexOfFirst { it == null }
+        if (index < 0) return null
+        PlayerConn(index + 1, name, SLOT_COLORS[index], session).also { slots[index] = it }
+    }
+
+    suspend fun leave(player: PlayerConn) = mutex.withLock {
+        if (slots[player.id - 1] === player) slots[player.id - 1] = null
+    }
+
+    suspend fun player(id: Int): PlayerConn? = mutex.withLock { slots.getOrNull(id - 1) }
+
+    suspend fun players(): List<PlayerConn> = mutex.withLock { slots.filterNotNull() }
+
+    suspend fun sendToHost(message: ServerToHost) = host.sendSafely(encode(message))
+}
+
+object Rooms {
+    private val rooms = ConcurrentHashMap<String, Room>()
+
+    fun create(host: WebSocketSession): Room {
+        while (true) {
+            val code = (1..4).map { CODE_LETTERS.random() }.joinToString("")
+            val room = Room(code, host)
+            if (rooms.putIfAbsent(code, room) == null) return room
+        }
+    }
+
+    fun find(code: String): Room? = rooms[code.trim().uppercase()]
+
+    fun remove(room: Room) {
+        rooms.remove(room.code, room)
+    }
+
+    fun count(): Int = rooms.size
+}
+
+/** Sends a text frame, ignoring sockets that are already closed. */
+suspend fun WebSocketSession.sendSafely(text: String) {
+    runCatching { send(Frame.Text(text)) }
+}
+
+suspend fun PlayerConn.send(message: ServerToPhone) = session.sendSafely(encode(message))

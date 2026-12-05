@@ -21,6 +21,13 @@ dependencies {
     implementation("io.ktor:ktor-server-websockets:$ktorVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("ch.qos.logback:logback-classic:1.5.18")
+
+    testImplementation(kotlin("test"))
+    testImplementation("io.ktor:ktor-server-test-host:$ktorVersion")
+}
+
+tasks.test {
+    useJUnitPlatform()
 }
 
 // Target JDK 21 bytecode; any JDK >= 21 can run the build.

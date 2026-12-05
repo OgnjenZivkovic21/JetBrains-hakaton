@@ -12,12 +12,12 @@ export default defineConfig({
   },
   build: {
     // Served by Ktor as static resources (see Application.kt).
-    outDir: resolve(__dirname, '../server/src/main/resources/static'),
+    outDir: resolve(import.meta.dirname, '../server/src/main/resources/static'),
     emptyOutDir: true,
     rollupOptions: {
       input: {
-        host: resolve(__dirname, 'host.html'),
-        play: resolve(__dirname, 'play.html'),
+        host: resolve(import.meta.dirname, 'host.html'),
+        play: resolve(import.meta.dirname, 'play.html'),
       },
     },
   },

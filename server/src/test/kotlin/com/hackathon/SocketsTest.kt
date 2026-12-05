@@ -174,4 +174,69 @@ class SocketsTest {
         late.sendJson("""{"type":"join","room":"$room","name":"Late"}""")
         late.expect("room_not_found")
     }
+
+    @Test
+    fun `phases are broadcast and late joiners get the current phase`() = withServer { client ->
+        val (host, room) = client.host()
+        val (phone, _) = client.phone(room, "Early")
+        host.expect("player_joined")
+
+        host.sendJson("""{"type":"start"}""")
+        assertEquals("playing", phone.expect("game_state").getValue("phase").jsonPrimitive.content)
+
+        val late = client.webSocketSession("/ws/player")
+        late.sendJson("""{"type":"join","room":"$room","name":"Late"}""")
+        late.expect("joined")
+        assertEquals("playing", late.expect("game_state").getValue("phase").jsonPrimitive.content)
+
+        host.sendJson("""{"type":"lobby"}""")
+        assertEquals("lobby", phone.expect("game_state").getValue("phase").jsonPrimitive.content)
+        assertEquals("lobby", late.expect("game_state").getValue("phase").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `player_state and player_event reach only the right phone`() = withServer { client ->
+        val (host, room) = client.host()
+        val (phone1, _) = client.phone(room, "One")
+        val (phone2, _) = client.phone(room, "Two")
+
+        host.sendJson("""{"type":"player_state","player":2,"carried":23,"max":40,"dashReady":false}""")
+        host.sendJson("""{"type":"player_event","player":2,"event":"hit"}""")
+        host.sendJson("""{"type":"player_state","player":4,"carried":1,"max":40,"dashReady":true}""")
+        host.sendJson("""{"type":"start"}""")
+
+        val state = phone2.expect("player_state")
+        assertEquals(23, state.getValue("carried").jsonPrimitive.int)
+        assertEquals(40, state.getValue("max").jsonPrimitive.int)
+        assertEquals(false, state.getValue("dashReady").jsonPrimitive.boolean)
+        assertTrue("player" !in state, "phones don't get the player id")
+        assertEquals("hit", phone2.expect("player_event").getValue("event").jsonPrimitive.content)
+        phone2.expect("game_state")
+
+        // Phone 1 got nothing addressed to phone 2: its next message is the broadcast.
+        phone1.expect("game_state")
+    }
+
+    @Test
+    fun `end sends each phone its own score and award`() = withServer { client ->
+        val (host, room) = client.host()
+        val (phone1, _) = client.phone(room, "One")
+        val (phone2, _) = client.phone(room, "Two")
+        val (phone3, _) = client.phone(room, "Three")
+
+        host.sendJson("""{"type":"end","scores":{"1":34,"2":12},"awards":{"1":"MVP Agent","2":"QA Hero"}}""")
+
+        val result1 = phone1.expect("game_state")
+        assertEquals("result", result1.getValue("phase").jsonPrimitive.content)
+        assertEquals(34, result1.getValue("score").jsonPrimitive.int)
+        assertEquals("MVP Agent", result1.getValue("award").jsonPrimitive.content)
+
+        val result2 = phone2.expect("game_state")
+        assertEquals(12, result2.getValue("score").jsonPrimitive.int)
+        assertEquals("QA Hero", result2.getValue("award").jsonPrimitive.content)
+
+        val result3 = phone3.expect("game_state")
+        assertEquals("result", result3.getValue("phase").jsonPrimitive.content)
+        assertTrue("score" !in result3 && "award" !in result3, "no score for a phone that had no agent")
+    }
 }

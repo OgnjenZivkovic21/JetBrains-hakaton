@@ -1,6 +1,6 @@
 /* Agent blob (Role B): movement, context size/speed, dash, invulnerability, power-ups, arena bounds. */
 import Phaser from 'phaser';
-import { AGENT, ARENA, AVATARS, COLORS, DASH, POWERUPS, SINGULARITY, type Passive } from './config';
+import { AGENT, ARENA, AVATARS, BOUNDS, COLORS, DASH, POWERUPS, SINGULARITY, type Passive } from './config';
 import type { AgentId, AgentInfo, AgentStats, AgentView, PowerUpKind, PvpStats } from './types';
 import {
   agentTexture,
@@ -54,7 +54,7 @@ export class Agent implements AgentView {
   arena = false;
   /** Booth-TV text sizes for Singularity mode (bigger name, bold name). */
   useArenaText(): void {
-    this.label.setFontSize(SINGULARITY.vitals.nameSize).setFontStyle('bold').setStroke('#1e1f22', 4);
+    this.label.setFontSize(SINGULARITY.vitals.nameSize).setFontStyle('bold').setStroke('#1e1f22', 6);
     this.status.setFontSize(SINGULARITY.vitals.tokenSize).setStroke('#1e1f22', 4);
     this.redraw();
   }
@@ -277,8 +277,8 @@ export class Agent implements AgentView {
     // Stop at the walls instead of sliding along them forever (arena mode bounces in clampToArena).
     const r = this.radius;
     if (!this.arena) {
-      if (this.x <= r || this.x >= ARENA.width - r) this.knockX *= -0.3;
-      if (this.y <= ARENA.hudHeight + r || this.y >= ARENA.height - r) this.knockY *= -0.3;
+      if (this.x <= r || this.x >= BOUNDS.width - r) this.knockX *= -0.3;
+      if (this.y <= BOUNDS.top + r || this.y >= BOUNDS.height - r) this.knockY *= -0.3;
     }
     const decay = Math.exp(-SINGULARITY.knockback.friction * dt);
     this.knockX *= decay;
@@ -296,8 +296,8 @@ export class Agent implements AgentView {
       return;
     }
     const r = this.radius;
-    const x = Phaser.Math.Clamp(this.x, r, ARENA.width - r);
-    const y = Phaser.Math.Clamp(this.y, ARENA.hudHeight + r, ARENA.height - r);
+    const x = Phaser.Math.Clamp(this.x, r, BOUNDS.width - r);
+    const y = Phaser.Math.Clamp(this.y, BOUNDS.top + r, BOUNDS.height - r);
     // Slide along the wall: drop only the velocity component into it.
     if (x !== this.x) this.vx = 0;
     if (y !== this.y) this.vy = 0;
@@ -311,21 +311,21 @@ export class Agent implements AgentView {
     const e = SINGULARITY.bounce.restitution;
     const walls: [number, number, boolean][] = [
       [1, 0, this.x < r],
-      [-1, 0, this.x > ARENA.width - r],
-      [0, 1, this.y < ARENA.hudHeight + r],
-      [0, -1, this.y > ARENA.height - r],
+      [-1, 0, this.x > BOUNDS.width - r],
+      [0, 1, this.y < BOUNDS.top + r],
+      [0, -1, this.y > BOUNDS.height - r],
     ];
     for (const [nx, ny, hit] of walls) {
       if (!hit) continue;
       // speed into the wall (positive when moving towards it)
       const into = -(this.vx * nx + this.vy * ny) - (this.knockX * nx + this.knockY * ny);
       if (nx !== 0) {
-        this.x = nx > 0 ? r : ARENA.width - r;
+        this.x = nx > 0 ? r : BOUNDS.width - r;
         if (this.vx * nx < 0) this.vx = -this.vx * e;
         if (this.knockX * nx < 0) this.knockX = -this.knockX * e;
         if (this.dashX * nx < 0) this.dashX = -this.dashX;
       } else {
-        this.y = ny > 0 ? ARENA.hudHeight + r : ARENA.height - r;
+        this.y = ny > 0 ? BOUNDS.top + r : BOUNDS.height - r;
         if (this.vy * ny < 0) this.vy = -this.vy * e;
         if (this.knockY * ny < 0) this.knockY = -this.knockY * e;
         if (this.dashY * ny < 0) this.dashY = -this.dashY;
@@ -606,7 +606,7 @@ export class Agent implements AgentView {
     const g = this.body;
     g.clear();
     if (this.icon) {
-      drawAvatarDisc(g, 0, 0, r, this.fill);
+      drawAvatarDisc(g, 0, 0, r, this.fill, this.arena ? SINGULARITY.ball.ring : 1);
       const size = avatarIconSize(this.avatar, r);
       this.icon.setDisplaySize(size, size);
     } else {

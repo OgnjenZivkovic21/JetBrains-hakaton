@@ -38,7 +38,9 @@ export type ServerToHost =
 export type PhoneToServer =
   | { type: 'join'; room: string; name: string }
   /** dx, dy in -1..1, screen coordinates (+y = down). */
-  | { type: 'input'; dx: number; dy: number; action: boolean };
+  | { type: 'input'; dx: number; dy: number; action: boolean }
+  /** Lobby only (Singularity mode): move to a free slot of the other team. */
+  | { type: 'switch_team' };
 
 // ---------- server -> phone ----------
 
@@ -46,6 +48,8 @@ export type ServerToPhone =
   | { type: 'joined'; player: PlayerId; color: string }
   | { type: 'room_full' }
   | { type: 'room_not_found' }
+  /** switch_team refused: the other team has no free slot (or a round is running). */
+  | { type: 'team_full' }
   | { type: 'game_state'; phase: Phase; score?: number; award?: string }
   | { type: 'player_state'; carried: number; max: number; dashReady: boolean }
   | { type: 'player_event'; event: PlayerEventKind };

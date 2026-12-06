@@ -113,7 +113,26 @@
       #topbar .row {
         display: flex;
         justify-content: space-between;
+        align-items: center;
         font-size: 15px;
+      }
+      /* Lobby only: move to the other team (if it has a free slot). */
+      #switch-btn {
+        border: 2px solid rgba(16, 16, 18, 0.6);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.25);
+        color: #101012;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 800;
+        padding: 6px 14px;
+        touch-action: manipulation;
+      }
+      #switch-btn:active {
+        background: rgba(255, 255, 255, 0.5);
+      }
+      #switch-btn.hidden {
+        display: none;
       }
 
       #pad {
@@ -267,6 +286,7 @@
       <header id="topbar">
         <div class="row">
           <span id="player-label">P1 · Player</span>
+          <button id="switch-btn" type="button" class="hidden">⇄ Switch team</button>
         </div>
       </header>
       <main id="pad">

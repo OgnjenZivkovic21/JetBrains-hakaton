@@ -39,6 +39,17 @@ class Room(val code: String, val host: WebSocketSession) {
         PlayerConn(index + 1, name, SLOT_COLORS[index], session).also { slots[index] = it }
     }
 
+    /**
+     * Lobby only: moves the player to the first free slot of the other team (odd slots vs even slots).
+     * Returns the player in the new slot, or null if there is none or a round is running.
+     */
+    suspend fun switchTeam(player: PlayerConn): PlayerConn? = mutex.withLock {
+        if (closed || phase != Phase.LOBBY || slots[player.id - 1] !== player) return null
+        val index = slots.indices.firstOrNull { it % 2 != (player.id - 1) % 2 && slots[it] == null } ?: return null
+        slots[player.id - 1] = null
+        PlayerConn(index + 1, player.name, SLOT_COLORS[index], player.session).also { slots[index] = it }
+    }
+
     suspend fun leave(player: PlayerConn) = mutex.withLock {
         if (slots[player.id - 1] === player) slots[player.id - 1] = null
     }

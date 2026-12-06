@@ -53,6 +53,11 @@ const nameInput = byId<HTMLInputElement>('name-input');
 const joinBtn = byId<HTMLButtonElement>('join-btn');
 const joinError = byId('join-error');
 const playerLabel = byId('player-label');
+const switchBtn = byId('switch-btn');
+/** Set while a switch_team request is pending (the next "joined" is the new slot). */
+let switching = false;
+/** One-off lobby status after a team switch (game_state follows the new "joined"). */
+let lobbyNote: string | null = null;
 const dashBtn = byId<HTMLButtonElement>('dash-btn');
 const dashLabel = byId('dash-label');
 const dashCooldown = byId('dash-cooldown');
@@ -223,11 +228,21 @@ function handleMessage(msg: ServerToPhone): void {
       show(joinScreen, false);
       show(controllerScreen, true);
       iAmReady = false;
-      updateStatus(LOBBY_STATUS);
+      if (switching) {
+        lobbyNote = 'Switched team! Press READY when you are set.';
+        vibrate([40, 40, 40]);
+      }
+      updateStatus(lobbyNote ?? LOBBY_STATUS);
+      switching = false;
       updateDashLabel();
       setupJoystick();
       break;
     }
+    case 'team_full':
+      switching = false;
+      updateStatus('The other team is full.');
+      vibrate([30, 40, 30]);
+      break;
     case 'room_full':
       showJoin(MESSAGES.roomFull);
       break;
@@ -256,13 +271,15 @@ function handleMessage(msg: ServerToPhone): void {
 }
 
 function applyPhase(): void {
+  switchBtn.classList.toggle('hidden', phase !== 'lobby');
   updateDashLabel();
   cooldownEnd = 0;
   setReadyVisual(true);
   if (phase === 'lobby') {
     iAmReady = false;
     updateDashLabel();
-    updateStatus(LOBBY_STATUS);
+    updateStatus(lobbyNote ?? LOBBY_STATUS);
+    lobbyNote = null;
     dashBtn.classList.remove('disabled');
   } else if (phase === 'playing') {
     updateStatus('Go! Collect tokens and commit them!');
@@ -410,6 +427,12 @@ function init(): void {
 
   nameInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') joinBtn.click();
+  });
+
+  switchBtn.addEventListener('click', () => {
+    if (phase !== 'lobby' || switching) return;
+    switching = true;
+    send({ type: 'switch_team' });
   });
 
   dashBtn.addEventListener('pointerdown', (e) => {

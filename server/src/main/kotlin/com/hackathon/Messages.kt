@@ -88,6 +88,10 @@ data class Join(val room: String, val name: String) : PhoneToServer
 @Serializable @SerialName("input")
 data class PhoneInput(val dx: Double, val dy: Double, val action: Boolean) : PhoneToServer
 
+/** Lobby only (Singularity mode): move to a free slot of the other team. */
+@Serializable @SerialName("switch_team")
+data object SwitchTeam : PhoneToServer
+
 // ---------- server -> phone ----------
 
 @Serializable
@@ -101,6 +105,10 @@ data object RoomFull : ServerToPhone
 
 @Serializable @SerialName("room_not_found")
 data object RoomNotFound : ServerToPhone
+
+/** switch_team refused: the other team has no free slot (or a round is running). */
+@Serializable @SerialName("team_full")
+data object TeamFull : ServerToPhone
 
 @Serializable @SerialName("game_state")
 data class GameState(val phase: Phase, val score: Int? = null, val award: String? = null) : ServerToPhone

@@ -1,18 +1,29 @@
 package com.hackathon
 
+import io.ktor.http.ContentType
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStarted
 import io.ktor.server.application.install
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.http.content.staticResources
 import io.ktor.server.netty.Netty
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
 import org.slf4j.LoggerFactory
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
-const val PORT = 8080
+/** Port: PORT env variable (cloud hosts set it), else 8080. */
+val PORT: Int = System.getenv("PORT")?.toIntOrNull() ?: 8080
+
+/**
+ * Public address of this server when players are on different networks (a cloud host or a tunnel),
+ * e.g. https://air-arena.example.com. The booth screen puts it in the QR code, so the booth itself
+ * can stay on http://localhost:8080. Unset = same network: the QR code uses the booth page's address.
+ */
+val PUBLIC_URL: String? = System.getenv("PUBLIC_URL")?.trim()?.trimEnd('/')?.takeIf { it.startsWith("http") }
 
 private val log = LoggerFactory.getLogger("Application")
 
@@ -30,6 +41,11 @@ fun Application.module() {
     }
     routing {
         gameSockets()
+        // Read by the booth screen (net.ts) to build the QR code link.
+        get("/api/config") {
+            val url = PUBLIC_URL?.let { "\"" + it.replace("\"", "") + "\"" } ?: "null"
+            call.respondText("{\"publicUrl\":$url}", ContentType.Application.Json)
+        }
         // Vite build output (npm run build). "/" opens the booth screen.
         staticResources("/", "static", index = "host.html")
     }
@@ -40,6 +56,11 @@ fun Application.module() {
 private fun printBoothHelp() {
     if (Thread.currentThread().contextClassLoader.getResource("static/host.html") == null) {
         log.warn("No web build found. Run 'cd web && npm run build' first, or use the Vite dev server (npm run dev).")
+    }
+    if (PUBLIC_URL != null) {
+        log.info("Public URL: $PUBLIC_URL  (phones join through it from any network)")
+        log.info("Booth screen: open http://localhost:$PORT/ or $PUBLIC_URL/")
+        return
     }
     val urls = lanAddresses().map { "http://$it:$PORT/" }
     if (urls.isEmpty()) {

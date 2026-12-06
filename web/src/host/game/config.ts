@@ -91,6 +91,12 @@ export const DASH = {
   cooldown: 1.3,
 } as const;
 
+/**
+ * Play area in world px. Same as ARENA by default; Singularity mode makes it bigger than the screen
+ * (the camera zooms out to show it all). `top` = first row under the HUD strip.
+ */
+export const BOUNDS = { width: ARENA.width as number, height: ARENA.height as number, top: ARENA.hudHeight as number };
+
 export const TOKENS = {
   floorCount: 25,
   radius: 6,
@@ -343,6 +349,12 @@ export const SINGULARITY = {
     yFromHud: 150,
     radius: 120,
     drainRate: 7,
+    /**
+     * The zone moves every `every` of the round (0.25 of 60 s = at 15, 30 and 45 s) to a random spot
+     * the camera currently shows (`margin` px inside the view, at least `minDist` px from where it was).
+     * `warn` s before, its next place is shown.
+     */
+    move: { every: 0.25, warn: 2.5, margin: 40, minDist: 360 },
     /** Much less slippery inside the zone (higher = more grip). */
     slide: 14,
     /** Committed tokens fly to the team score as orbs: flight time (s), random extra, stagger per orb, arc height. */
@@ -367,9 +379,10 @@ export const SINGULARITY = {
   },
   /** Balls are big (co-op size +50%, +70%, then -25%) and fast; size and speed ignore tokens. */
   agent: {
-    radius: 34.5,
+    /** 34.5 * 1.15 (balls 15% bigger). */
+    radius: 39.7,
     /** Extra token pickup range beyond the ball's edge (px). */
-    pickupReach: 14,
+    pickupReach: 18,
     speed: 476,
   },
   /** Balls bounce off the arena edges, keeping this share of their speed. */
@@ -389,8 +402,8 @@ export const SINGULARITY = {
   },
   fields: {
     firstAt: 4,
-    every: 6,
-    max: 3,
+    every: 5.4,
+    max: 4,
     lifetime: 12,
     /** Fade-in time before a new field becomes active. */
     warmup: 1,
@@ -451,8 +464,61 @@ export const SINGULARITY = {
   field: { base: '#131417', teamTint: 0.13, trace: 'rgba(120, 140, 170, 0.22)', pulsesPerTrace: 2, pulseSpeed: 110, vignette: 0.55 },
   /** Arena tokens: drawn as "AI" chips of this core radius (px), tinted cyan (floor) / orange (dropped). */
   tokenLook: { radius: 12 },
+  /**
+   * Bots (lobby: click an empty slot or press B / N). Utility AI in game/Bot.ts; weights compare
+   * "points worth" of collecting, committing, attacking and contesting the zone.
+   */
+  bots: {
+    names: ['bot_byte', 'bot_null', 'bot_cache', 'bot_sudo', 'bot_regex', 'bot_lint'],
+    /** Re-plan this often (s), with a little jitter. */
+    thinkEvery: 0.12,
+    /** A plan is kept unless another one scores this many times better. */
+    stickiness: 1.25,
+    collectWeight: 1.6,
+    /** Tokens within this distance of a token count as one cluster (worth more). */
+    clusterRadius: 90,
+    commitWeight: 1,
+    /** Carrying this many tokens makes committing clearly the best plan. */
+    commitAt: 18,
+    /** Extra seconds kept in hand to reach the zone and commit before the end. */
+    safety: 1.5,
+    attackWeight: 1.2,
+    contestWeight: 0.5,
+    /** Contesting is worth this many times more while a merge conflict blocks our own commits. */
+    conflictBoost: 3,
+    /** Plans an attack only if its dash is ready within this many seconds. */
+    dashSoon: 0.3,
+    /** Fraction of the dash reach used to decide to dash at a target. */
+    dashRangeUse: 0.9,
+    /** Aims where a target will be in this many seconds. */
+    leadTime: 0.18,
+    /** Steers against its own slide (seconds of velocity). */
+    slideLead: 0.25,
+    hazardMargin: 18,
+    hazardPush: 2,
+    detour: 1.2,
+    /** Carrying tokens: keeps this far from ready enemies. */
+    fleeRadius: 220,
+    fleePush: 1.4,
+    wallMargin: 60,
+    /** Dashes to travel when the goal is farther than this and nobody is near (chance per frame). */
+    travelDash: 380,
+    travelDashChance: 0.05,
+  },
+  /**
+   * Broadcast camera (like football games): normal size (zoom 1) while the balls are close together,
+   * zooming out (everything smaller, more room) as they spread, down to the whole arena. HUD stays fixed.
+   */
+  camera: { margin: 320, zoomLerp: 2.2, panLerp: 3.5, hudDepth: 999 },
+  /**
+   * The arena is wider than the screen: zoom 1 (normal size) when the balls are close together,
+   * down to ARENA.width / width (whole arena) when they spread out. Height follows the screen ratio.
+   */
+  world: { width: 2048, tokens: 68 },
   /** Ball look (arena only): ground shadow, team glow, carried tokens in orbit, dash trail, gloss, flashes. */
   ball: {
+    /** Team-colored border of the ball: this many times the normal ring width. */
+    ring: 2,
     shadow: { alpha: 0.4, width: 1.7, height: 0.42, y: 0.95 },
     glow: { width: 7, alpha: 0.32 },
     orbit: { max: 24, gap: 11, dot: 2.6, speed: 1.4 },
@@ -486,7 +552,7 @@ export const SINGULARITY = {
     barHeight: 7,
     gap: 10,
     /** Booth-TV readable text (px): name under the ball, token count next to the HP bar. */
-    nameSize: 20,
+    nameSize: 30,
     tokenSize: 19,
     /** Token count turns this color when carrying at least `highlight` tokens. */
     highlight: 10,

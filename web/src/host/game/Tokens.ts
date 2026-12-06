@@ -1,7 +1,7 @@
 /* Floor tokens and dropped tokens (Role B, CLAUDE.md 2.3 and 2.5). */
 import Phaser from 'phaser';
 import type { Agent } from './Agent';
-import { AGENT, ARENA, COLORS, DROPPED, POWERUPS, TOKENS } from './config';
+import { AGENT, BOUNDS, COLORS, DROPPED, POWERUPS, TOKENS } from './config';
 import { bus } from './events';
 import type { AgentId } from './types';
 
@@ -43,9 +43,12 @@ export class Tokens {
     this.gfx = scene.add.graphics().setDepth(5);
   }
 
-  /** Fills the floor up to TOKENS.floorCount. */
+  /** Tokens kept on the floor (Singularity mode: more, for its bigger arena). */
+  floorCount: number = TOKENS.floorCount;
+
+  /** Fills the floor up to floorCount. */
   fill(agents: readonly Agent[]): void {
-    while (this.floor.length < TOKENS.floorCount) this.floor.push(this.spawnPoint(agents));
+    while (this.floor.length < this.floorCount) this.floor.push(this.spawnPoint(agents));
   }
 
   /** Scatters `count` dropped tokens around (x, y), within `scatter` px. */
@@ -54,8 +57,8 @@ export class Tokens {
       const angle = Math.random() * Math.PI * 2;
       const dist = Math.sqrt(Math.random()) * scatter;
       this.dropped.push({
-        x: Phaser.Math.Clamp(x + Math.cos(angle) * dist, TOKENS.radius, ARENA.width - TOKENS.radius),
-        y: Phaser.Math.Clamp(y + Math.sin(angle) * dist, ARENA.hudHeight + TOKENS.radius, ARENA.height - TOKENS.radius),
+        x: Phaser.Math.Clamp(x + Math.cos(angle) * dist, TOKENS.radius, BOUNDS.width - TOKENS.radius),
+        y: Phaser.Math.Clamp(y + Math.sin(angle) * dist, BOUNDS.top + TOKENS.radius, BOUNDS.height - TOKENS.radius),
         droppedBy,
         ttl: DROPPED.lifetime,
         lock: this.ownerLock,
@@ -74,8 +77,8 @@ export class Tokens {
       const angle = offset + (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
       const dist = minDist + Math.random() * (maxDist - minDist);
       this.dropped.push({
-        x: Phaser.Math.Clamp(x + Math.cos(angle) * dist, TOKENS.radius, ARENA.width - TOKENS.radius),
-        y: Phaser.Math.Clamp(y + Math.sin(angle) * dist, ARENA.hudHeight + TOKENS.radius, ARENA.height - TOKENS.radius),
+        x: Phaser.Math.Clamp(x + Math.cos(angle) * dist, TOKENS.radius, BOUNDS.width - TOKENS.radius),
+        y: Phaser.Math.Clamp(y + Math.sin(angle) * dist, BOUNDS.top + TOKENS.radius, BOUNDS.height - TOKENS.radius),
         droppedBy,
         ttl: DROPPED.lifetime,
         lock: 0,
@@ -110,6 +113,13 @@ export class Tokens {
       this.dropped = this.pickup(this.dropped, agent, true);
     }
 
+    this.fill(agents);
+  }
+
+  /** Drops tokens that now sit in a blocked area (the zone moved) and refills the floor elsewhere. */
+  evict(agents: readonly Agent[]): void {
+    this.floor = this.floor.filter((t) => !this.blocked(t.x, t.y));
+    this.dropped = this.dropped.filter((t) => !this.blocked(t.x, t.y));
     this.fill(agents);
   }
 
@@ -212,11 +222,11 @@ export class Tokens {
   /** Random spot at least TOKENS.minSpawnDistanceFromAgent from every agent and not blocked. */
   private spawnPoint(agents: readonly Agent[]): Token {
     const m = TOKENS.spawnMargin;
-    let best: Token = { x: ARENA.width / 2, y: ARENA.height / 2 };
+    let best: Token = { x: BOUNDS.width / 2, y: BOUNDS.height / 2 };
     for (let i = 0; i < TOKENS.spawnAttempts; i++) {
       const p: Token = {
-        x: Phaser.Math.FloatBetween(m, ARENA.width - m),
-        y: Phaser.Math.FloatBetween(ARENA.hudHeight + m, ARENA.height - m),
+        x: Phaser.Math.FloatBetween(m, BOUNDS.width - m),
+        y: Phaser.Math.FloatBetween(BOUNDS.top + m, BOUNDS.height - m),
       };
       best = p;
       if (this.blocked(p.x, p.y)) continue;

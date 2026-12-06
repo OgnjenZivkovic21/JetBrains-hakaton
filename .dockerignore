@@ -1,0 +1,14 @@
+.git
+.gradle
+.idea
+.kotlin
+build
+server/build
+server/src/main/resources/static
+web/node_modules
+web/dist
+air-logs
+images
+icons.zip
+demo
+*.md

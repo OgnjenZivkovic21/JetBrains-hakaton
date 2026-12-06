@@ -43,6 +43,9 @@ const THEME = [
 /** JetBrains New UI (dark) panel colors for the cards. */
 const PANEL = { bg: 0x1e1f22, card: 0x2b2d30, border: 0x43454a, empty: 0x5a5d63, ready: 0x21d789 } as const;
 
+/** Slots played by bots (kept between lobbies). A phone that joins into one takes it over. */
+const botSlots = new Set<number>();
+
 export class LobbyScene extends Phaser.Scene {
   private qrLayer!: Phaser.GameObjects.Container;
   private cardLayer!: Phaser.GameObjects.Container;
@@ -55,6 +58,8 @@ export class LobbyScene extends Phaser.Scene {
   private statusText!: Phaser.GameObjects.Text;
   /** Room code whose QR code is currently shown (or being generated). */
   private qrRoom: string | null = null;
+  /** Link shown in the QR code (it changes when the server's public URL arrives). */
+  private qrUrl: string | null = null;
   private alive = false;
   /** Scene time (ms) when the auto-start fires, or null if no countdown is running. */
   /** Players who pressed READY on their phone this lobby. */
@@ -137,8 +142,10 @@ export class LobbyScene extends Phaser.Scene {
     const offs = [
       net.on('status', () => this.refresh()),
       net.on('room', () => this.refresh()),
-      net.on('playerJoined', () => {
+      net.on('playerJoined', (p) => {
         sfx.join();
+        // The phone took a bot's slot: the bot moves to another free slot (same team if possible).
+        if (botSlots.delete(p.id)) this.addBot(teamFor(p.id));
         // A new agent is not ready yet: any running countdown stops until everyone is ready again.
         this.checkReady();
         this.refresh();
@@ -153,7 +160,16 @@ export class LobbyScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => offs.forEach((off) => off()));
 
     this.input.keyboard?.on('keydown-SPACE', () => this.requestStart());
+    this.input.keyboard?.on('keydown-B', () => this.addBot());
+    this.input.keyboard?.on('keydown-N', () => this.removeBot());
     this.drawScoreboardButton();
+    // Bots whose slot is now a phone's move elsewhere.
+    for (const slot of [...botSlots]) {
+      if (!this.canBot(slot)) {
+        botSlots.delete(slot);
+        this.addBot(teamFor(slot));
+      }
+    }
 
     this.refresh();
   }
@@ -198,10 +214,61 @@ export class LobbyScene extends Phaser.Scene {
     this.refresh();
   }
 
+  // ---------- bots ----------
+
+  /** A bot can sit in a slot no phone has (offline, slots 1 and 2 are the keyboard players). */
+  private canBot(slot: number): boolean {
+    if (net.players().some((p) => p.id === slot)) return false;
+    return net.status === 'online' || slot > 2;
+  }
+
+  /** B: adds a bot to the smaller team (or the given one), in its first free slot. */
+  private addBot(team?: 0 | 1): void {
+    if (this.starting) return;
+    const size = (t: number): number => {
+      let n = 0;
+      for (let s = 1; s <= MAX_PLAYERS; s++) if (teamFor(s) === t && (botSlots.has(s) || !this.canBot(s))) n++;
+      return n;
+    };
+    const order: number[] = team !== undefined ? [team, 1 - team] : size(0) <= size(1) ? [0, 1] : [1, 0];
+    for (const t of order) {
+      for (let slot = 1; slot <= MAX_PLAYERS; slot++) {
+        if (teamFor(slot) !== t || botSlots.has(slot) || !this.canBot(slot)) continue;
+        botSlots.add(slot);
+        sfx.spawn();
+        this.checkReady();
+        this.refresh();
+        return;
+      }
+    }
+  }
+
+  /** N: removes the last bot. */
+  private removeBot(): void {
+    if (this.starting || botSlots.size === 0) return;
+    botSlots.delete(Math.max(...botSlots));
+    sfx.descoped();
+    this.checkReady();
+    this.refresh();
+  }
+
+  /** Click on an empty slot adds a bot there; click on a bot removes it. */
+  private toggleBot(slot: number): void {
+    if (this.starting) return;
+    if (botSlots.delete(slot)) sfx.descoped();
+    else if (this.canBot(slot)) {
+      botSlots.add(slot);
+      sfx.spawn();
+    } else return;
+    this.checkReady();
+    this.refresh();
+  }
+
   /** Starts the countdown when 2+ agents are all ready; stops it as soon as that is no longer true. */
   private checkReady(): void {
+    // Bots are always ready; at least one phone must be there and ready to start on its own.
     const players = net.players();
-    const all = players.length >= 2 && players.every((p) => this.ready.has(p.id));
+    const all = players.length >= 1 && players.length + botSlots.size >= 2 && players.every((p) => this.ready.has(p.id));
     if (all && this.countdownAt === null) {
       this.countdownAt = this.time.now;
       this.lastCountdown = 0;
@@ -383,6 +450,7 @@ export class LobbyScene extends Phaser.Scene {
       const y = L.card.y + Math.floor((slot - 1) / 2) * (L.card.height + L.card.gap);
       const cy = y + L.card.height / 2;
       const player = players.find((p) => p.id === slot);
+      const bot = !player && botSlots.has(slot);
       const character = characterFor(slot).name;
 
       // IDE panel card: dark gray, thin border, team color only as a strip on the outer edge.
@@ -395,6 +463,13 @@ export class LobbyScene extends Phaser.Scene {
         g.strokeRoundedRect(x, y, L.card.width, L.card.height, 10);
         g.fillStyle(theme.border, 1);
         g.fillRect(right ? x + L.card.width - 5 : x, y + 12, 5, L.card.height - 24);
+      } else if (bot) {
+        g.fillStyle(PANEL.card, 0.8);
+        g.fillRoundedRect(x, y, L.card.width, L.card.height, 10);
+        g.lineStyle(1, PANEL.border, 1);
+        g.strokeRoundedRect(x, y, L.card.width, L.card.height, 10);
+        g.fillStyle(theme.border, 0.5);
+        g.fillRect(right ? x + L.card.width - 5 : x, y + 12, 5, L.card.height - 24);
       } else {
         g.fillStyle(PANEL.bg, 0.55);
         g.fillRoundedRect(x, y, L.card.width, L.card.height, 10);
@@ -406,7 +481,7 @@ export class LobbyScene extends Phaser.Scene {
       const slotColor = Phaser.Display.Color.HexStringToColor(COLORS.slots[slot - 1]).color;
       const avatar = addAvatar(this, avatarFor(slot), ax, cy, L.card.avatar, slotColor);
       const parts: Phaser.GameObjects.GameObject[] = [g, ...avatar];
-      if (!player) {
+      if (!player && !bot) {
         // dim the character until someone takes the slot
         const dim = this.add.graphics();
         dim.fillStyle(PANEL.bg, 0.6);
@@ -417,11 +492,11 @@ export class LobbyScene extends Phaser.Scene {
       const tx = right ? x + L.card.width - 122 : x + 122;
       const origin = right ? 1 : 0;
       const name = this.add
-        .text(tx, cy - 12, player ? player.name : 'Scan to join', {
-          fontFamily: SANS,
-          fontSize: player ? '28px' : '22px',
-          fontStyle: player ? 'bold' : 'normal',
-          color: player ? '#ffffff' : '#c9ccd6',
+        .text(tx, cy - 12, player ? player.name : bot ? SINGULARITY.bots.names[slot - 1] : 'Scan to join', {
+          fontFamily: bot ? MONO : SANS,
+          fontSize: player ? '28px' : bot ? '24px' : '22px',
+          fontStyle: player || bot ? 'bold' : 'normal',
+          color: player ? '#ffffff' : bot ? '#b8c4ff' : '#c9ccd6',
         })
         .setOrigin(origin, 0.5);
       const sub = this.add
@@ -430,9 +505,11 @@ export class LobbyScene extends Phaser.Scene {
           cy + 18,
           player
             ? `${character} · ${this.ready.has(slot) ? '✓ READY' : 'press READY'}`
-            : offline && slot > 2
-              ? `${character} · needs the server`
-              : character,
+            : bot
+              ? `${character} · BOT (click to remove)`
+              : offline && slot <= 2
+                ? `${character} · keyboard player`
+                : `${character} · click to add a bot`,
           {
             fontFamily: SANS,
             fontSize: '15px',
@@ -441,7 +518,14 @@ export class LobbyScene extends Phaser.Scene {
           },
         )
         .setOrigin(origin, 0.5);
-      if (!player) this.emptyPulse.push(name);
+      if (!player && !bot) this.emptyPulse.push(name);
+      if (!player) {
+        const zone = this.add
+          .zone(x + L.card.width / 2, cy, L.card.width, L.card.height)
+          .setInteractive({ useHandCursor: true })
+          .on('pointerdown', () => this.toggleBot(slot));
+        parts.push(zone);
+      }
       // A slot that was just taken pops in: drops from above with a bounce and a white flash.
       // (A redraw during the pop continues it from where it was.)
       const age = player ? this.time.now - (this.joinedAt.get(slot) ?? -Infinity) : Infinity;
@@ -468,8 +552,9 @@ export class LobbyScene extends Phaser.Scene {
   private drawQr(): void {
     const url = net.joinUrl();
     if (net.status === 'online' && net.room && url) {
-      if (this.qrRoom === net.room) return;
+      if (this.qrRoom === net.room && this.qrUrl === url) return;
       this.qrRoom = net.room;
+      this.qrUrl = url;
       this.showQrPlaceholder('Generating QR…', net.room, url);
       void this.loadQr(net.room, url);
       return;
@@ -564,7 +649,7 @@ export class LobbyScene extends Phaser.Scene {
       pillColor = 0x21d789;
     } else if (players.length === 0) {
       pill = 'SPACE to start';
-    } else if (players.length === 1) {
+    } else if (players.length + botSlots.size === 1) {
       pill = 'Waiting for a 2nd agent';
     } else {
       const r = players.filter((p) => this.ready.has(p.id)).length;
@@ -601,11 +686,13 @@ export class LobbyScene extends Phaser.Scene {
   private drawStatus(): void {
     const parts: string[] = [];
     const host = location.hostname;
-    const local = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+    // With a public URL (players on other networks) the QR code doesn't use this page's address.
+    const local = !net.publicUrl && (host === 'localhost' || host === '127.0.0.1' || host === '[::1]');
     if (local) parts.push("Opened on localhost: phones can't reach it, use the laptop's LAN IP");
-    if (net.status === 'online') parts.push(`${net.players().length}/${MAX_PLAYERS} agents`);
+    if (net.status === 'online') parts.push(`${net.players().length + botSlots.size}/${MAX_PLAYERS} agents`);
     else if (net.status === 'connecting') parts.push('Connecting…');
     else parts.push('No server: keyboard 1v1');
+    parts.push(botSlots.size > 0 ? `${botSlots.size} bot${botSlots.size === 1 ? '' : 's'} · B / N add / remove` : 'B adds a bot');
     parts.push(sfx.isMuted ? 'sound off (M)' : 'M mutes sound');
     this.statusText.setText(parts.join('  ·  ')).setColor(local ? COLORS.danger : COLORS.muted);
   }
@@ -616,7 +703,7 @@ export class LobbyScene extends Phaser.Scene {
     if (this.starting) return;
     this.starting = true;
     const phones = net.players();
-    const data: GameStartData =
+    const humans: GameStartData =
       phones.length > 0
         ? {
             keyboard: false,
@@ -629,6 +716,25 @@ export class LobbyScene extends Phaser.Scene {
               { id: 2, name: AVATARS.keyboardNames[1], color: COLORS.slots[1] },
             ],
           };
+    // Bots fill their slots; one whose slot a keyboard player uses moves to a free slot of its team.
+    const taken = new Set(humans.agents.map((a) => a.id));
+    const bots: AgentInfo[] = [];
+    for (const want of [...botSlots].sort((a, b) => a - b)) {
+      let slot: number | undefined = want;
+      if (taken.has(slot)) {
+        slot = undefined;
+        for (let s = 1; s <= MAX_PLAYERS; s++) {
+          if (teamFor(s) === teamFor(want) && !taken.has(s) && !botSlots.has(s)) {
+            slot = s;
+            break;
+          }
+        }
+      }
+      if (slot === undefined) continue;
+      taken.add(slot);
+      bots.push({ id: slot, name: SINGULARITY.bots.names[slot - 1], color: COLORS.slots[slot - 1], bot: true });
+    }
+    const data: GameStartData = { ...humans, agents: [...humans.agents, ...bots].sort((a, b) => a.id - b.id) };
     this.scene.start(SCENES.arena, data);
   }
 }

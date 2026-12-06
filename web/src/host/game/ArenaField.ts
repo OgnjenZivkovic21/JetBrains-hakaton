@@ -5,7 +5,7 @@
  * and a vignette. Live layer: small data pulses travelling along the traces into the commit zone.
  */
 import Phaser from 'phaser';
-import { ARENA, SINGULARITY } from './config';
+import { BOUNDS, SINGULARITY } from './config';
 
 const F = SINGULARITY.field;
 const KEY = 'arena-field';
@@ -13,15 +13,29 @@ const KEY = 'arena-field';
 type Path = { x: number; y: number }[];
 
 export class ArenaField {
-  private readonly paths: { points: Path; length: number; offset: number }[];
+  private paths: { points: Path; length: number; offset: number }[] = [];
   private readonly gfx: Phaser.GameObjects.Graphics;
+  private readonly image: Phaser.GameObjects.Image;
   private time = 0;
 
-  constructor(scene: Phaser.Scene, pad: { x: number; y: number; radius: number }) {
-    this.paths = makePaths(pad).map((points, i) => ({ points, length: pathLength(points), offset: (i * 0.37) % 1 }));
-    if (!scene.textures.exists(KEY)) paint(scene, pad, this.paths.map((p) => p.points));
-    scene.add.image(0, 0, KEY).setOrigin(0).setDepth(-100);
+  constructor(
+    private readonly scene: Phaser.Scene,
+    pad: { x: number; y: number; radius: number },
+  ) {
+    this.image = scene.add.image(0, 0, '__DEFAULT').setOrigin(0).setDepth(-100);
     this.gfx = scene.add.graphics().setDepth(-99);
+    this.setPad(pad);
+  }
+
+  /** Redraws the traces and spotlight for the commit zone at this position (cached per position). */
+  setPad(pad: { x: number; y: number; radius: number }): void {
+    this.paths = makePaths(pad).map((points, i) => ({ points, length: pathLength(points), offset: (i * 0.37) % 1 }));
+    const key = `${KEY}-${Math.round(pad.x)}-${Math.round(pad.y)}-${BOUNDS.width}`;
+    if (!this.scene.textures.exists(key)) paint(this.scene, key, pad, this.paths.map((p) => p.points));
+    const old = this.image.texture.key;
+    this.image.setTexture(key);
+    // the zone can move anywhere: drop the old canvas (big) so they don't pile up
+    if (old !== '__DEFAULT' && old !== key) this.scene.textures.remove(old);
   }
 
   /** Moves the data pulses along the traces. */
@@ -45,26 +59,29 @@ export class ArenaField {
 
 /** Deterministic traces from the arena edges to the commit zone's rim (orthogonal, then 45°). */
 function makePaths(pad: { x: number; y: number; radius: number }): Path[] {
-  const top = ARENA.hudHeight;
-  const W = ARENA.width;
-  const H = ARENA.height;
+  const top = BOUNDS.top;
+  const W = BOUNDS.width;
+  const H = BOUNDS.height;
   const starts: { x: number; y: number }[] = [];
   for (const y of [0.22, 0.42, 0.62, 0.82]) {
     starts.push({ x: 0, y: top + y * (H - top) });
     starts.push({ x: W, y: top + y * (H - top) });
   }
-  for (const x of [0.3, 0.42, 0.58, 0.7]) starts.push({ x: x * W, y: H });
+  // vertical traces come from the edge farther from the zone
+  const fromY = pad.y < (top + H) / 2 ? H : top;
+  for (const x of [0.3, 0.42, 0.58, 0.7]) starts.push({ x: x * W, y: fromY });
   return starts.map((s) => {
     // aim at the zone's rim, on the side facing the start
     const a = Math.atan2(s.y - pad.y, s.x - pad.x);
     const end = { x: pad.x + Math.cos(a) * (pad.radius + 14), y: pad.y + Math.sin(a) * (pad.radius + 14) };
     const dy = Math.abs(end.y - s.y);
     const dir = Math.sign(end.x - s.x) || 1;
-    if (s.y === H) {
-      // from the bottom: straight up, then 45° into the rim
+    if (s.y === fromY && (s.x !== 0 && s.x !== W)) {
+      // from the bottom / top: straight towards the zone, then 45° into the rim
       const dx = Math.abs(end.x - s.x);
-      const turnY = end.y + dx;
-      return turnY < s.y ? [s, { x: s.x, y: turnY }, end] : [s, end];
+      const up = fromY === H ? 1 : -1;
+      const turnY = end.y + up * dx;
+      return (up > 0 ? turnY < s.y : turnY > s.y) ? [s, { x: s.x, y: turnY }, end] : [s, end];
     }
     // from a side: along the row, then 45° into the rim
     const turnX = end.x - dir * dy;
@@ -91,11 +108,11 @@ function pointAt(p: Path, dist: number): { x: number; y: number } {
   return p[p.length - 1];
 }
 
-function paint(scene: Phaser.Scene, pad: { x: number; y: number; radius: number }, paths: Path[]): void {
-  const W = ARENA.width;
-  const H = ARENA.height;
-  const top = ARENA.hudHeight;
-  const tex = scene.textures.createCanvas(KEY, W, H);
+function paint(scene: Phaser.Scene, key: string, pad: { x: number; y: number; radius: number }, paths: Path[]): void {
+  const W = BOUNDS.width;
+  const H = BOUNDS.height;
+  const top = BOUNDS.top;
+  const tex = scene.textures.createCanvas(key, W, H);
   if (!tex) return;
   const ctx = tex.getContext();
 
@@ -126,11 +143,15 @@ function paint(scene: Phaser.Scene, pad: { x: number; y: number; radius: number 
   ctx.fillStyle = spot;
   ctx.fillRect(0, 0, W, H);
 
-  // Dashed midline from the zone down to the bottom, and a center mark.
+  // Dashed midline, broken around the zone.
   ctx.strokeStyle = 'rgba(255,255,255,0.09)';
   ctx.lineWidth = 2;
   ctx.setLineDash([14, 12]);
   ctx.beginPath();
+  if (pad.y - pad.radius - 40 > top) {
+    ctx.moveTo(W / 2, top);
+    ctx.lineTo(W / 2, pad.y - pad.radius - 40);
+  }
   ctx.moveTo(W / 2, pad.y + pad.radius + 40);
   ctx.lineTo(W / 2, H);
   ctx.stroke();

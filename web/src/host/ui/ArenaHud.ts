@@ -40,6 +40,8 @@ export class ArenaHud {
   constructor(
     private readonly scene: Phaser.Scene,
     private readonly agentById: (id: AgentId) => AgentView | undefined,
+    /** World position -> screen position (the arena camera zooms; the HUD doesn't). */
+    private readonly toScreen: (x: number, y: number) => { x: number; y: number } = (x, y) => ({ x, y }),
   ) {
     const strip = scene.add.graphics().setDepth(1000);
     strip.fillStyle(0x2b2d30, 1);
@@ -118,7 +120,10 @@ export class ArenaHud {
     onScene(scene, 'teamScore', ({ team, points, agentId }) => {
       const agent = this.agentById(agentId);
       for (let i = 0; i < points; i++) {
-        if (agent) this.flyOrb(team, agent.x, agent.y, i);
+        if (agent) {
+          const p = this.toScreen(agent.x, agent.y);
+          this.flyOrb(team, p.x, p.y, i);
+        }
         else this.landOrb(team);
       }
     });
@@ -145,6 +150,10 @@ export class ArenaHud {
       this.push(`${this.nameOf(agentId)} is hallucinating`, '#c77dff');
     });
     onScene(scene, 'tokenPicked', () => sfx.pickup());
+    onScene(scene, 'codeReview', () => {
+      sfx.spawn();
+      this.push('Code review: the commit zone is moving!', '#21D789');
+    });
   }
 
   /** One committed token flies in an arc from (x, y) to its team's score and adds 1 when it lands. */

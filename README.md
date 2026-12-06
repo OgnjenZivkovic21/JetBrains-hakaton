@@ -102,3 +102,19 @@ cd web && npm run build      # strict TypeScript check + production build
 - [ ] Laptop: charger in, screen sleep and notifications off, browser in full screen (F11)
 - [ ] Backup tested: phone hotspot (see above) and keyboard round (SPACE)
 - [ ] `demo/` has the Air session screenshots for the presentation
+
+## Playing across networks (players not on the booth Wi-Fi)
+
+Phones only need to reach the Ktor server over HTTPS; the game itself runs on the booth screen.
+
+1. Give the server a public HTTPS address, either:
+   - **Tunnel from the laptop** (no account): `cloudflared tunnel --url http://localhost:8080`
+     prints `https://<random>.trycloudflare.com`.
+   - **Cloud host**: build the container from the `Dockerfile` (`podman build -t air-arena .`) and deploy it
+     on Fly.io / Render / Railway / a VPS. The server reads the `PORT` env variable.
+2. Start the server with `PUBLIC_URL` set to that address, e.g.
+   `PUBLIC_URL=https://abc.trycloudflare.com ./gradlew :server:run`.
+3. Open the booth screen on `http://localhost:8080/` (lowest latency) or on the public address.
+   The QR code links phones to `PUBLIC_URL`, so they can join from any network (mobile data included).
+
+Without `PUBLIC_URL` nothing changes: the QR code uses the address the booth page was opened with (same Wi-Fi).

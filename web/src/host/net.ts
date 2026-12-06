@@ -88,11 +88,34 @@ class HostNet {
     this.listenToGame();
     this.setStatus('connecting');
     this.open();
+    void this.loadPublicUrl();
+  }
+
+  /**
+   * Public address from the server (PUBLIC_URL, for players on other networks), or null:
+   * then phones use the address the booth page was opened with (same Wi-Fi).
+   */
+  publicUrl: string | null = null;
+
+  private async loadPublicUrl(): Promise<void> {
+    try {
+      const res = await fetch('/api/config');
+      if (!res.ok) return;
+      const data = (await res.json()) as { publicUrl?: unknown };
+      if (typeof data.publicUrl === 'string' && /^https?:\/\//.test(data.publicUrl)) {
+        this.publicUrl = data.publicUrl.replace(/\/+$/, '');
+        if (this.room) this.emit('room', this.room); // redraw the QR code
+      }
+    } catch {
+      // no server or no endpoint: same-network mode
+    }
   }
 
   /** URL encoded in the QR code, or null while there is no room. */
   joinUrl(): string | null {
-    return this.room ? `${location.protocol}//${location.host}/play.html?room=${this.room}` : null;
+    if (!this.room) return null;
+    const base = this.publicUrl ?? `${location.protocol}//${location.host}`;
+    return `${base}/play.html?room=${this.room}`;
   }
 
   /** Currently connected phone players, ordered by id. */

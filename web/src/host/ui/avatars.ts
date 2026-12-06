@@ -31,10 +31,10 @@ export function hasAvatarIcon(scene: Phaser.Scene, kind: AvatarKind): boolean {
 }
 
 /** Light disc with the slot ring, the background for a logo icon. */
-export function drawAvatarDisc(g: G, x: number, y: number, r: number, slotColor: number): void {
+export function drawAvatarDisc(g: G, x: number, y: number, r: number, slotColor: number, ringScale = 1): void {
   g.fillStyle(AVATARS.icons.disc, 1);
   g.fillCircle(x, y, r);
-  slotRing(g, x, y, r, slotColor);
+  slotRing(g, x, y, r, slotColor, ringScale);
 }
 
 /** Display size of the logo icon for a ball of radius r. */
@@ -96,8 +96,8 @@ export function drawAvatar(g: G, kind: AvatarKind, x: number, y: number, r: numb
   }
 }
 
-function slotRing(g: G, x: number, y: number, r: number, slotColor: number): void {
-  g.lineStyle(Math.max(2, r * AVATARS.ringWidth), slotColor, AVATARS.ringAlpha);
+function slotRing(g: G, x: number, y: number, r: number, slotColor: number, ringScale = 1): void {
+  g.lineStyle(Math.max(2, r * AVATARS.ringWidth) * ringScale, slotColor, AVATARS.ringAlpha);
   g.strokeCircle(x, y, r);
 }
 

@@ -1,6 +1,6 @@
 /* Speech bubble (Role C): a rounded box with a tail that follows an agent. */
 import Phaser from 'phaser';
-import { ARENA, BANTER, UI } from '../game/config';
+import { BOUNDS, BANTER, UI } from '../game/config';
 import type { AgentView } from '../game/types';
 
 const FONT = '"JetBrains Mono", "Fira Code", Consolas, monospace';
@@ -93,10 +93,10 @@ export class SpeechBubble {
   private follow(): void {
     const half = this.width / 2;
     // The tail points at the agent; the box stays inside the arena horizontally.
-    const x = Phaser.Math.Clamp(this.agent.x, half + 4, ARENA.width - half - 4);
+    const x = Phaser.Math.Clamp(this.agent.x, half + 4, BOUNDS.width - half - 4);
     let y = this.agent.y - this.agent.radius - UI.bubbleGap - (this.agent.bubbleLift ?? 0);
     // Near the top edge, keep the box below the HUD strip.
-    y = Math.max(y, ARENA.hudHeight + this.height + TAIL + 4);
+    y = Math.max(y, BOUNDS.top + this.height + TAIL + 4);
     // Blocked above (e.g. the commit zone): show the bubble under the ball instead, below its name.
     const avoid = SpeechBubble.tuning?.avoid;
     const flip =
@@ -107,7 +107,7 @@ export class SpeechBubble {
       this.below.setVisible(flip);
       this.label.setOrigin(0.5, flip ? 0 : 1).setY(flip ? TAIL + PAD_Y : -TAIL - PAD_Y);
     }
-    if (flip) y = Math.min(this.agent.y + this.agent.radius + UI.bubbleBelow, ARENA.height - this.height - TAIL - 4);
+    if (flip) y = Math.min(this.agent.y + this.agent.radius + UI.bubbleBelow, BOUNDS.height - this.height - TAIL - 4);
     this.root.setPosition(x, y);
   }
 }

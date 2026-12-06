@@ -14,6 +14,8 @@ export interface AgentInfo {
   name: string;
   /** CSS hex color, e.g. "#FF318C". */
   color: string;
+  /** Singularity mode: played by the host's AI (game/Bot.ts) instead of a phone or keyboard. */
+  bot?: boolean;
 }
 
 export interface AgentStats {

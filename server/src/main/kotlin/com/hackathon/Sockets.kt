@@ -76,6 +76,21 @@ fun Route.gameSockets() {
                             HostInput(p.id, message.dx.clampUnit(), message.dy.clampUnit(), message.action),
                         )
                     }
+                    is SwitchTeam -> {
+                        val r = room ?: continue
+                        val old = player ?: continue
+                        val moved = r.switchTeam(old)
+                        if (moved == null) {
+                            sendSafely(encode(TeamFull))
+                            continue
+                        }
+                        player = moved
+                        moved.send(Joined(moved.id, moved.color))
+                        moved.send(GameState(r.phase))
+                        r.sendToHost(PlayerLeft(old.id, old.name))
+                        r.sendToHost(PlayerJoined(moved.id, moved.name, moved.color))
+                        log.info("Player '${moved.name}' switched ${old.id} -> ${moved.id} in ${r.code}")
+                    }
                     null -> Unit
                 }
             }

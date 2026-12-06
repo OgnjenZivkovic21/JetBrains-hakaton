@@ -5,7 +5,7 @@
  * The first ball that touches one is caught, dragged to its center and stunned there; the field then closes.
  */
 import Phaser from 'phaser';
-import { ARENA, SINGULARITY } from './config';
+import { BOUNDS, SINGULARITY } from './config';
 import type { Agent } from './Agent';
 
 const F = SINGULARITY.fields;
@@ -39,6 +39,19 @@ export class HallucinationFields {
     private readonly avoid: { x: number; y: number; dist: number }[],
   ) {
     this.gfx = scene.add.graphics().setDepth(1);
+  }
+
+  /** Removes free fields closer than `dist` to (x, y) (the zone moved onto them). */
+  clearNear(x: number, y: number, dist: number): void {
+    for (let i = this.fields.length - 1; i >= 0; i--) {
+      const f = this.fields[i];
+      if (!f.caught && Math.hypot(f.x - x, f.y - y) < dist) this.remove(i);
+    }
+  }
+
+  /** Field circles for the bots to avoid (active = can catch now). */
+  zones(): { x: number; y: number; r: number; active: boolean }[] {
+    return this.fields.map((f) => ({ x: f.x, y: f.y, r: F.radius, active: f.age >= F.warmup }));
   }
 
   /** Spawns on schedule, ages fields, catches and drags balls. Returns the agents stunned this frame. */
@@ -179,10 +192,10 @@ export class HallucinationFields {
   }
 
   private spawn(agents: readonly Agent[]): void {
-    const top = ARENA.hudHeight + F.radius + F.margin;
-    const bottom = ARENA.height - F.radius - F.margin;
+    const top = BOUNDS.top + F.radius + F.margin;
+    const bottom = BOUNDS.height - F.radius - F.margin;
     for (let attempt = 0; attempt < 40; attempt++) {
-      const x = Phaser.Math.Between(F.radius + F.margin, ARENA.width - F.radius - F.margin);
+      const x = Phaser.Math.Between(F.radius + F.margin, BOUNDS.width - F.radius - F.margin);
       const y = Phaser.Math.Between(top, bottom);
       if (this.avoid.some((p) => Math.hypot(p.x - x, p.y - y) < p.dist)) continue;
       if (agents.some((a) => Math.hypot(a.x - x, a.y - y) < F.minDistAgent + F.radius)) continue;

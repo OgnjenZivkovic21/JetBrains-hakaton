@@ -7,12 +7,13 @@
  * Hallucination fields stun whoever enters them (no healing). Movement slides a little.
  * Talks to UI / banter / net only through the event bus.
  */
+import { BotBrain, type BotWorld } from '../game/Bot';
 import Phaser from 'phaser';
 import { arenaAwards } from '../arenaAwards';
 import { Banter } from '../banter';
 import { ArenaField } from '../game/ArenaField';
 import { Agent, separateAgents } from '../game/Agent';
-import { AGENT, ARENA, COLORS, PASSIVES, SINGULARITY } from '../game/config';
+import { AGENT, ARENA, BOUNDS, COLORS, PASSIVES, SINGULARITY } from '../game/config';
 import { SpeechBubble } from '../ui/SpeechBubble';
 import { currentMatchup } from '../game/matchup';
 import { orbTexture } from '../ui/orb';
@@ -35,8 +36,8 @@ export function basePoint(id: AgentId): { x: number; y: number } {
   const index = Math.floor((id - 1) / 2); // 0, 1, 2 within the team
   const offset = [0, -1, 1][index] ?? 0;
   return {
-    x: base.x * ARENA.width,
-    y: ARENA.hudHeight + base.y * (ARENA.height - ARENA.hudHeight) + offset * S.baseSpread,
+    x: base.x * BOUNDS.width,
+    y: BOUNDS.top + base.y * (BOUNDS.height - BOUNDS.top) + offset * S.baseSpread,
   };
 }
 
@@ -58,6 +59,16 @@ export class ArenaScene extends Phaser.Scene {
   private readonly lastState = new Map<AgentId, string>();
   /** Tokens committed in the current visit to the zone, reported as one `committed` event. */
   private readonly depositing = new Map<AgentId, number>();
+  /** Next commit zone move (index of the move, 1-based), and whether it has been announced. */
+  private moveIndex = 1;
+  private moveAnnounced = false;
+  private nextSpot = { x: 0, y: 0 };
+  /** Commit zone entry of the hallucination fields' keep-away list (moves with the zone). */
+  private padAvoid = { x: 0, y: 0, dist: 0 };
+  /** Fixed camera for the HUD; the main camera zooms and follows the players. */
+  private uiCam!: Phaser.Cameras.Scene2D.Camera;
+  /** AI brains of the bot agents. */
+  private readonly bots = new Map<AgentId, BotBrain>();
 
   constructor() {
     super(SCENES.arena);
@@ -68,14 +79,29 @@ export class ArenaScene extends Phaser.Scene {
     this.touching.clear();
     this.lastState.clear();
     this.depositing.clear();
+    this.bots.clear();
+    this.moveIndex = 1;
+    this.moveAnnounced = false;
     this.phase = 'kickoff';
     this.clock = 0;
     this.elapsed = 0;
     this.scores = [0, 0];
     this.conflict = false;
 
+    // Bigger arena than the screen: the camera zooms out to show it all (reset when the scene ends).
+    const minZoom = ARENA.width / S.world.width;
+    BOUNDS.width = S.world.width;
+    BOUNDS.height = Math.round(ARENA.height / minZoom);
+    BOUNDS.top = Math.round(ARENA.hudHeight / minZoom);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      BOUNDS.width = ARENA.width;
+      BOUNDS.height = ARENA.height;
+      BOUNDS.top = ARENA.hudHeight;
+    });
+
     this.controls = new Controls(this, data.keyboard);
     this.pad = new CommitPad(this);
+    this.pad.moveTo(BOUNDS.width / 2, (BOUNDS.top + BOUNDS.height) / 2);
     // Circuit-board pitch with data flowing into the commit zone.
     this.field = new ArenaField(this, this.pad);
     SpeechBubble.tuning = {
@@ -85,28 +111,43 @@ export class ArenaScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       SpeechBubble.tuning = null;
     });
+    this.padAvoid = { x: this.pad.x, y: this.pad.y, dist: S.fields.minDistPad };
     const avoid = [
-      { x: this.pad.x, y: this.pad.y, dist: S.fields.minDistPad },
+      this.padAvoid,
       ...[0, 1].map((t) => {
         const b = S.bases[t];
-        return { x: b.x * ARENA.width, y: ARENA.hudHeight + b.y * (ARENA.height - ARENA.hudHeight), dist: S.fields.minDistBase };
+        return { x: b.x * BOUNDS.width, y: BOUNDS.top + b.y * (BOUNDS.height - BOUNDS.top), dist: S.fields.minDistBase };
       }),
     ];
     this.fields = new HallucinationFields(this, avoid);
     this.tokens = new Tokens(this, (x, y) => this.pad.blocks(x, y) || this.fields.blocks(x, y));
     this.tokens.extraReach = S.agent.pickupReach;
     this.tokens.chipRadius = S.tokenLook.radius;
+    this.tokens.floorCount = S.world.tokens;
     // Knocked-out tokens are free for everyone, the owner included.
     this.tokens.ownerLock = 0;
     for (const info of data.agents) this.addAgent(info);
     this.tokens.fill(this.agents);
 
-    new ArenaHud(this, (id) => this.agentById(id));
+    this.setupCameras();
+    new ArenaHud(
+      this,
+      (id) => this.agentById(id),
+      (x, y) => this.worldToScreen(x, y),
+    );
     new Banter(this, (id) => this.agentById(id), () => this.agents);
 
     if (!data.keyboard) {
       const off = net.on('playerJoined', (p) => {
-        if (this.phase !== 'over' && !this.agentById(p.id)) this.addAgent(p);
+        if (this.phase === 'over') return;
+        // A phone that joins into a bot's slot takes over from the bot.
+        const taken = this.agentById(p.id);
+        if (taken && this.bots.has(p.id)) {
+          this.bots.delete(p.id);
+          taken.destroy();
+          this.agents = this.agents.filter((a) => a !== taken);
+        }
+        if (!this.agentById(p.id)) this.addAgent(p);
       });
       this.events.once(Phaser.Scenes.Events.SHUTDOWN, off);
     }
@@ -137,7 +178,8 @@ export class ArenaScene extends Phaser.Scene {
     bus.emit('timer', { phase: 'sprint', remaining });
 
     for (const agent of this.agents) {
-      const input = this.controls.read(agent.id);
+      const bot = this.bots.get(agent.id);
+      const input = bot ? bot.read(this.botWorld(remaining), dt) : this.controls.read(agent.id);
       const wasStunned = agent.stun > 0;
       agent.tick(dt);
       if (wasStunned && agent.stun <= 0) this.recover(agent);
@@ -146,6 +188,7 @@ export class ArenaScene extends Phaser.Scene {
       agent.slide = this.pad.contains(agent) ? S.pad.slide : S.movement.slide;
       agent.move(input.dx, input.dy, dt);
     }
+    this.updatePadMove();
     this.dashHits();
     separateAgents(this.agents, this.touching, () => undefined);
 
@@ -190,6 +233,7 @@ export class ArenaScene extends Phaser.Scene {
     agent.team = teamFor(info.id);
     agent.passive = PASSIVES[currentMatchup()[agent.team].key];
     agent.pvp.team = agent.team;
+    if (info.bot) this.bots.set(agent.id, new BotBrain(agent));
     this.agents.push(agent);
     this.agents.sort((a, b) => a.id - b.id);
   }
@@ -344,7 +388,129 @@ export class ArenaScene extends Phaser.Scene {
     }
   }
 
+  // ---------- commit zone moves ----------
+
+  /** Every `move.every` of the round the zone moves to another midline spot, announced `move.warn` s before. */
+  private updatePadMove(): void {
+    const M = S.pad.move;
+    const at = M.every * this.moveIndex * S.round;
+    if (M.every <= 0 || at >= S.round) return;
+    if (!this.moveAnnounced && this.elapsed >= at - M.warn) {
+      this.moveAnnounced = true;
+      this.nextSpot = this.pickPadSpot();
+      this.pad.announce(this.nextSpot.x, this.nextSpot.y);
+      bus.emit('codeReview', {});
+    }
+    if (this.moveAnnounced && this.elapsed >= at) {
+      this.moveAnnounced = false;
+      this.moveIndex++;
+      const { x, y } = this.nextSpot;
+      this.pad.moveTo(x, y);
+      this.field.setPad(this.pad);
+      this.padAvoid.x = x;
+      this.padAvoid.y = y;
+      this.fields.clearNear(x, y, this.pad.radius + S.fields.radius + 10);
+      this.tokens.evict(this.agents);
+      if (SpeechBubble.tuning) SpeechBubble.tuning = { ...SpeechBubble.tuning, avoid: { x, y, r: this.pad.radius + S.bubbles.avoidMargin } };
+      this.cameras.main.shake(180, 0.004);
+    }
+  }
+
+  /** A random spot for the zone inside what the camera shows now (under the HUD), away from where it is. */
+  private pickPadSpot(): { x: number; y: number } {
+    const M = S.pad.move;
+    const view = this.cameras.main.worldView;
+    const r = this.pad.radius + M.margin;
+    const hud = ARENA.hudHeight / this.cameras.main.zoom;
+    const x0 = Math.max(view.x, 0) + r;
+    const x1 = Math.min(view.right, BOUNDS.width) - r;
+    const y0 = Math.max(view.y + hud, BOUNDS.top) + r;
+    const y1 = Math.min(view.bottom, BOUNDS.height) - r;
+    let best = { x: BOUNDS.width / 2, y: (BOUNDS.top + BOUNDS.height) / 2 };
+    let bestDist = -1;
+    for (let i = 0; i < 30; i++) {
+      const x = x1 > x0 ? Phaser.Math.FloatBetween(x0, x1) : (x0 + x1) / 2;
+      const y = y1 > y0 ? Phaser.Math.FloatBetween(y0, y1) : (y0 + y1) / 2;
+      const d = Math.hypot(x - this.pad.x, y - this.pad.y);
+      if (d >= M.minDist) return { x, y };
+      if (d > bestDist) {
+        bestDist = d;
+        best = { x, y };
+      }
+    }
+    return best;
+  }
+
+  // ---------- broadcast camera ----------
+
+  /** Main camera zooms on the play; a second, fixed camera draws the HUD (depth >= hudDepth). */
+  private setupCameras(): void {
+    const main = this.cameras.main;
+    main.setBounds(0, 0, BOUNDS.width, BOUNDS.height).setZoom(ARENA.width / BOUNDS.width);
+    main.centerOn(BOUNDS.width / 2, BOUNDS.height / 2);
+    this.uiCam = this.cameras.add(0, 0, ARENA.width, ARENA.height);
+    const split = (): void => {
+      for (const obj of this.children.list) {
+        const depth = (obj as unknown as { depth?: number }).depth ?? 0;
+        obj.cameraFilter = depth >= S.camera.hudDepth ? main.id : this.uiCam.id;
+      }
+    };
+    this.events.on(Phaser.Scenes.Events.PRE_RENDER, split);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off(Phaser.Scenes.Events.PRE_RENDER, split));
+  }
+
+  /** Normal size while the balls are close together, zooming out to the whole arena as they spread (smoothed). */
+  private updateCamera(dt: number): void {
+    const C = S.camera;
+    const cam = this.cameras.main;
+    const live = this.agents;
+    if (live.length === 0) return;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const a of live) {
+      minX = Math.min(minX, a.x);
+      maxX = Math.max(maxX, a.x);
+      minY = Math.min(minY, a.y);
+      maxY = Math.max(maxY, a.y);
+    }
+    const w = maxX - minX + C.margin * 2;
+    const h = maxY - minY + C.margin * 2;
+    // zoom 1 when they fit at normal size; less (zoomed out) as they spread, down to the whole arena
+    const playH = ARENA.height - ARENA.hudHeight;
+    const minZoom = ARENA.width / BOUNDS.width;
+    const want = Phaser.Math.Clamp(Math.min(ARENA.width / w, playH / h), minZoom, 1);
+    const zoom = cam.zoom + (want - cam.zoom) * Math.min(1, C.zoomLerp * dt);
+    cam.setZoom(zoom);
+    // center on the players, keeping them in the part of the screen under the HUD strip
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2 - ARENA.hudHeight / (2 * zoom);
+    const mid = cam.midPoint;
+    const k = Math.min(1, C.panLerp * dt);
+    cam.centerOn(mid.x + (cx - mid.x) * k, mid.y + (cy - mid.y) * k);
+  }
+
+  /** World position -> screen position under the zooming main camera. */
+  worldToScreen(x: number, y: number): { x: number; y: number } {
+    const cam = this.cameras.main;
+    const view = cam.worldView;
+    return { x: (x - view.x) * cam.zoom, y: (y - view.y) * cam.zoom };
+  }
+
+  /** What the bots can see this frame. */
+  private botWorld(timeLeft: number): BotWorld {
+    return {
+      agents: this.agents,
+      tokens: this.tokens.positions(),
+      pad: this.pad,
+      hazards: this.fields.zones(),
+      timeLeft,
+    };
+  }
+
   private renderAll(): void {
+    this.updateCamera(this.frameDt);
     this.field.update(this.frameDt);
     this.pad.render();
     this.fields.render();

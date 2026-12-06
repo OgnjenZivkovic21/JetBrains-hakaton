@@ -259,6 +259,8 @@ All messages are JSON objects with a `type` field. `web/src/shared/protocol.ts` 
 | server → host | `player_joined` | `player`, `name`, `color` | Lobby update |
 | server → host | `player_left` | `player`, `name` | Lobby update |
 | phone → server | `input` | `dx`, `dy` (−1..1, screen coords, +y = down), `action` (bool) | ~20 Hz |
+| phone → server | `switch_team` | — | `exp/singularity`, lobby only: move to the first free slot of the other team |
+| server → phone | `team_full` | — | `switch_team` refused (no free slot on the other team, or not in the lobby) |
 | server → host | `input` | same + `player` | Server adds the player id |
 | host → server | `start` | — | Kickoff begins |
 | host → server | `lobby` | — | Host is back in the lobby after the result screen |
@@ -268,7 +270,7 @@ All messages are JSON objects with a `type` field. `web/src/shared/protocol.ts` 
 | server → phone | `game_state` | `phase` (`lobby` / `playing` / `result`), `score?`, `award?` | Phase changes: on join (`lobby`), `start` → `playing`, `end` → `result` with that player's score and award, `lobby` → `lobby` |
 | server → phone | `player_state` / `player_event` | same as above, without `player` | Forwarded to that player's phone only |
 
-Phone `action: true` while in the lobby means "start the round" (the host decides). On `exp/singularity` it toggles "READY" (press again to unready): the round starts with a 3 s countdown once 2+ joined players are all ready, and a new join cancels the countdown.
+Phone `action: true` while in the lobby means "start the round" (the host decides). On `exp/singularity` a successful `switch_team` is answered with a new `joined` (new slot and color) + `game_state`, and the host gets `player_left` (old slot) then `player_joined` (new slot). On `exp/singularity` it toggles "READY" (press again to unready): the round starts with a 3 s countdown once 2+ joined players are all ready, and a new join cancels the countdown.
 
 ## 7. Game event bus (host)
 

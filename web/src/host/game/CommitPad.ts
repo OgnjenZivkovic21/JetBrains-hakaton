@@ -26,9 +26,11 @@ interface Hash {
 }
 
 export class CommitPad {
-  readonly x: number = P.x;
-  readonly y: number = ARENA.hudHeight + P.yFromHud;
+  x: number = P.x;
+  y: number = ARENA.hudHeight + P.yFromHud;
   readonly radius: number = P.radius;
+  /** Where the zone moves next (shown as a dashed ghost while the move is announced), or null. */
+  private next: { x: number; y: number } | null = null;
   conflict = false;
   private readonly gfx: Phaser.GameObjects.Graphics;
   private readonly label: Phaser.GameObjects.Text;
@@ -63,6 +65,26 @@ export class CommitPad {
       scene.add.text(this.x, this.y + 58, '>>>>>>> theirs', { fontFamily: MONO, fontSize: '14px', color: '#ff9b9b' }),
     ];
     for (const m of this.conflictMarks) m.setOrigin(0.5).setDepth(2).setVisible(false);
+  }
+
+  /** Announces the next spot: a dashed ghost circle there, the zone blinks "moving". */
+  announce(x: number, y: number): void {
+    this.next = { x, y };
+  }
+
+  /** Moves the zone (and its texts) to (x, y). */
+  moveTo(x: number, y: number): void {
+    this.next = null;
+    this.x = x;
+    this.y = y;
+    this.label.setPosition(x, y - 6);
+    this.sub.setPosition(x, y + 26);
+    this.conflictMarks[0].setPosition(x, y - 58);
+    this.conflictMarks[1].setPosition(x, y + 58);
+    for (const h of this.hashes) h.text.destroy();
+    this.hashes.length = 0;
+    this.shocks = [];
+    this.flash = 0.4;
   }
 
   /** True if the agent's center is inside the zone. */
@@ -198,6 +220,30 @@ export class CommitPad {
       g.strokeCircle(nx, ny, 5);
     }
 
+    // Next spot announced: dashed ghost there with a pulsing arrow line from the zone.
+    if (this.next) {
+      const n = this.next;
+      const a = blink ? 0.9 : 0.45;
+      const steps = 40;
+      for (let i = 0; i < steps; i += 2) {
+        const a0 = (i / steps) * Math.PI * 2 + this.time;
+        const a1 = ((i + 1) / steps) * Math.PI * 2 + this.time;
+        g.lineStyle(3, GREEN, a);
+        g.beginPath();
+        g.arc(n.x, n.y, R, a0, a1);
+        g.strokePath();
+      }
+      g.fillStyle(GREEN, 0.06 + 0.05 * pulse);
+      g.fillCircle(n.x, n.y, R);
+      const dx = n.x - this.x;
+      const dy = n.y - this.y;
+      const d = Math.hypot(dx, dy) || 1;
+      for (let s = R + 16; s < d - R - 10; s += 22) {
+        g.fillStyle(GREEN, a * 0.8);
+        g.fillCircle(this.x + (dx / d) * s, this.y + (dy / d) * s, 3);
+      }
+    }
+
     // Label.
     if (this.conflict) {
       this.label.setText('MERGE\nCONFLICT').setColor('#ff6b6b').setFontSize(26).setShadow(0, 0, '#ff4d4d', 16, false, true);
@@ -211,7 +257,7 @@ export class CommitPad {
         .setFontSize(30)
         .setX(this.x)
         .setShadow(0, 0, Phaser.Display.Color.IntegerToColor(accent).rgba, 8, false, true);
-      this.sub.setVisible(true).setText(this.committing ? 'pushing…' : 'origin/main');
+      this.sub.setVisible(true).setText(this.next ? 'moving…' : this.committing ? 'pushing…' : 'origin/main');
       for (const m of this.conflictMarks) m.setVisible(false);
     }
   }

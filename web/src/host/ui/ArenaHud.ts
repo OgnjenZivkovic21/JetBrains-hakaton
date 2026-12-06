@@ -34,6 +34,8 @@ export class ArenaHud {
   private final = false;
   private lastTick = -1;
   private time = 0;
+  /** Round length shown on the clock during the kickoff. */
+  private roundTotal: number = settings.round;
   private readonly conflictSub: Phaser.GameObjects.Text;
 
   constructor(
@@ -116,6 +118,10 @@ export class ArenaHud {
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => scene.events.off(Phaser.Scenes.Events.POST_UPDATE, onUpdate));
 
     onScene(scene, 'timer', ({ phase, remaining }) => this.onTimer(phase, remaining));
+    // all-bot rounds last longer (SINGULARITY.botRound)
+    onScene(scene, 'roundStart', ({ agents }) => {
+      this.roundTotal = agents.length > 0 && agents.every((a) => a.bot) ? SINGULARITY.botRound : settings.round;
+    });
     onScene(scene, 'teamScore', ({ team, points, agentId }) => {
       const agent = this.agentById(agentId);
       for (let i = 0; i < points; i++) {
@@ -231,7 +237,8 @@ export class ArenaHud {
     if (phase === 'kickoff') {
       // The team intro (TeamIntro) plays during the kickoff.
       this.lastCount = 1;
-      this.clock.setText(`${Math.floor(settings.round / 60)}:${String(settings.round % 60).padStart(2, '0')}`);
+      const total = this.roundTotal;
+      this.clock.setText(`${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`);
       return;
     }
     if (this.lastCount !== 0) {

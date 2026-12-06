@@ -335,6 +335,8 @@ export const MUSIC = {
 export const SINGULARITY = {
   kickoff: 3,
   round: 90,
+  /** All-bot rounds (SPACE with no phones): bots play longer, as an attract show for passers-by. */
+  botRound: 180,
   result: 15,
   hp: {
     /** A dash hits an enemy within this many px beyond touching (bigger = more forgiving hurtbox). */

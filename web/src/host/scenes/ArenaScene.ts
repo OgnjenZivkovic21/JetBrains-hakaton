@@ -87,7 +87,9 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   create(data: GameStartData): void {
-    this.roundLength = settings.round;
+    // only bots (SPACE without phones): a longer show; rounds with players use the admin setting
+    const allBots = data.agents.length > 0 && data.agents.every((a) => a.bot);
+    this.roundLength = allBots ? S.botRound : settings.round;
     this.agents = [];
     this.touching.clear();
     this.lastState.clear();

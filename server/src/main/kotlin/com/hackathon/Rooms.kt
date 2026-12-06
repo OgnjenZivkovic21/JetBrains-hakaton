@@ -6,11 +6,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
-const val MAX_PLAYERS = 4
+/** Singularity mode: up to 3v3. */
+const val MAX_PLAYERS = 6
 const val MAX_NAME_LENGTH = 12
 
-/** Slot colors 1..4 (CLAUDE.md section 2.2). */
-val SLOT_COLORS = listOf("#FF318C", "#21D789", "#087CFA", "#FCF84A")
+/** Slot colors 1..6 = team colors: odd slots Team Pink, even slots Team Blue (web/src/shared/characters.ts). */
+val SLOT_COLORS = listOf("#FF318C", "#087CFA", "#FF318C", "#087CFA", "#FF318C", "#087CFA")
 
 /** Letters that are hard to confuse when typed or read aloud (no I, O). */
 private const val CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"

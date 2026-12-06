@@ -23,8 +23,22 @@ export interface AgentStats {
   tokensDropped: number;
 }
 
+/** Singularity mode stats. */
+export interface PvpStats {
+  team: 0 | 1;
+  /** Tokens left in the own goal (= points for the team). */
+  committed: number;
+  /** Tokens this agent knocked out of enemies with dash hits. */
+  spilled: number;
+  dashHits: number;
+  /** Times stunned by a hallucination field. */
+  falls: number;
+}
+
 export interface AgentResult extends AgentInfo {
   stats: AgentStats;
+  /** Set in Singularity mode. */
+  pvp?: PvpStats;
 }
 
 /**
@@ -42,6 +56,8 @@ export interface AgentView {
   readonly dashing: boolean;
   /** Remaining seconds of each power-up effect (0 = inactive). PowerUps.ts sets these on pickup. */
   readonly powerups: Record<PowerUpKind, number>;
+  /** Extra px between the agent and its speech bubble (HP bar / stun indicator in Singularity mode). */
+  readonly bubbleLift?: number;
 }
 
 /** Scene keys. */
@@ -49,6 +65,9 @@ export const SCENES = {
   lobby: 'Lobby',
   game: 'Game',
   result: 'Result',
+  /** Singularity mode (experiment). */
+  arena: 'Arena',
+  arenaResult: 'ArenaResult',
 } as const;
 
 /** Data passed from LobbyScene to GameScene via scene.start(SCENES.game, data). */
@@ -64,4 +83,8 @@ export interface RoundEndPayload {
   /** Project progress points (can exceed target). */
   progress: number;
   target: number;
+  /** Singularity mode: team scores and the winner (null = draw). */
+  teams?: { scores: [number, number]; winner: 0 | 1 | null };
+  /** Award per agent; when set, net.ts sends these instead of assignAwards(). */
+  awards?: Record<AgentId, string>;
 }

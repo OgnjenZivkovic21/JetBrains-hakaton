@@ -10,8 +10,8 @@ export type Phase = 'lobby' | 'playing' | 'result';
 export type PlayerEventKind = 'hit' | 'commit' | 'full' | 'squash';
 
 /** Player slot, 1..4. */
-export type PlayerId = 1 | 2 | 3 | 4;
-export const MAX_PLAYERS = 4;
+export type PlayerId = 1 | 2 | 3 | 4 | 5 | 6;
+export const MAX_PLAYERS = 6;
 
 // ---------- host -> server ----------
 

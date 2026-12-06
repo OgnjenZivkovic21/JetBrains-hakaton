@@ -60,7 +60,8 @@ export const ARENA_STYLE = {
 } as const;
 
 export const COLORS = {
-  slots: ['#FF318C', '#21D789', '#087CFA', '#FCF84A'],
+  /** Singularity mode: slot colors are team colors (odd = Team Pink, even = Team Blue), like Rooms.kt. */
+  slots: ['#FF318C', '#087CFA', '#FF318C', '#087CFA', '#FF318C', '#087CFA'],
   token: 0x7ff5ff,
   droppedToken: 0xff9f1c,
   bug: 0xe5484d,
@@ -84,9 +85,10 @@ export const AGENT = {
 } as const;
 
 export const DASH = {
-  speedMultiplier: 3,
-  duration: 0.3,
-  cooldown: 2,
+  /** Singularity tuning: distance = speed * multiplier * duration = 476 * 2.25 * 0.13 ≈ 140 px. */
+  speedMultiplier: 2.25,
+  duration: 0.13,
+  cooldown: 1.3,
 } as const;
 
 export const TOKENS = {
@@ -243,6 +245,10 @@ export const AVATARS = {
     lineWidth: 0.16,
     rotation: Math.PI / 6,
   },
+  gemini: { background: 0x14161f, backgroundAlpha: 0.95, size: 0.8, outer: 0x4796e3, inner: 0x9b8cf0 },
+  copilot: { background: 0x6e40c9, backgroundAlpha: 0.95, size: 0.72, color: 0xffffff, lens: 0x2b1a55 },
+  junie: { background: 0x1e1f22, backgroundAlpha: 0.9, size: 0.62, colorA: 0x47e054, colorB: 0x21d789 },
+  deepseek: { background: 0xeef2ff, backgroundAlpha: 0.95, size: 0.66, color: 0x4d6bfe },
 } as const;
 
 export const LEADERBOARD = {
@@ -273,4 +279,131 @@ export const FX = {
 export const SOUND = {
   volume: 0.25,
   storageKey: 'context-rush.muted',
+} as const;
+
+// ---------- Singularity mode (experiment, exp/singularity) ----------
+
+/** Team PvP: bring tokens to the commit pad, dash enemies into hallucination black holes. */
+export const SINGULARITY = {
+  kickoff: 3,
+  round: 60,
+  result: 15,
+  hp: {
+    max: 100,
+    /** A dash hit removes a fifth of the max HP. HP never kills: it raises knockback and token spill. */
+    dashDamage: 20,
+    /** Short immunity after taking a dash hit, so one dash hits once. */
+    hitImmunity: 0.35,
+  },
+  knockback: {
+    /** Knockback speed at full HP; grows to base * (1 + lowHpBonus) at 0 HP. */
+    base: 650,
+    lowHpBonus: 2,
+    /** Exponential decay of the knockback speed per second. */
+    friction: 4,
+    /** While knocked back, joystick control is scaled down to this minimum. */
+    minControl: 0.2,
+    controlLossAt: 1000,
+    /** The attacker bounces back by this fixed speed when the dash connects (its own HP doesn't matter). */
+    attackerRecoil: 380,
+    /** Dashing into a teammate: both bounce apart with this speed, no damage. */
+    teammateBounce: 300,
+  },
+  /** A dash hit knocks carried tokens out of the victim, towards the attacker. */
+  spill: {
+    /** Fraction of carried tokens spilled at full HP (after the hit), up to base + lowHpBonus at 0 HP. */
+    base: 0.15,
+    lowHpBonus: 0.5,
+    /** At least this many when the victim carries anything. */
+    min: 1,
+    /** The spilled tokens land this far from the victim, towards the attacker, within scatter px. */
+    distance: 110,
+    scatter: 60,
+  },
+  /**
+   * One shared commit zone at the top center. Agents in it drain their tokens into team points
+   * (1 token = 1 point). If both teams have someone in the zone, it is a merge conflict: nobody commits.
+   */
+  pad: {
+    x: 640,
+    /** Center distance below the HUD strip. */
+    yFromHud: 150,
+    radius: 120,
+    drainRate: 14,
+    /** Much less slippery inside the zone (higher = more grip). */
+    slide: 14,
+  },
+  /** Movement with inertia ("move and slide"): velocity eases towards the joystick target at this rate (1/s). Lower = more slippery. */
+  movement: {
+    slide: 1.2,
+  },
+  /** Balls are big (co-op size +50%, +70%, then -25%) and fast; size and speed ignore tokens. */
+  agent: {
+    radius: 34.5,
+    /** Extra token pickup range beyond the ball's edge (px). */
+    pickupReach: 14,
+    speed: 476,
+  },
+  /** Balls bounce off the arena edges, keeping this share of their speed. */
+  bounce: {
+    restitution: 0.75,
+  },
+  /** Stretch and squish of the ball sprite (scale along one axis, the other keeps the area). */
+  squish: {
+    /** Stretch along the dash direction while dashing. */
+    dashStretch: 0.35,
+    /** Squash on impact: speed (px/s) / perSpeed, capped at max. */
+    impactPerSpeed: 1400,
+    impactMax: 0.4,
+    /** Spring back to round. */
+    stiffness: 260,
+    damping: 13,
+  },
+  fields: {
+    firstAt: 4,
+    every: 6,
+    max: 3,
+    lifetime: 12,
+    /** Fade-in time before a new field becomes active. */
+    warmup: 1,
+    radius: 70,
+    stun: 1.4,
+    /** A ball is caught when its center gets within radius + ballRadius * catchReach of the hole. */
+    catchReach: 0.3,
+    /** Caught balls are dragged to the center at this speed (px/s); the stun starts there. */
+    dragSpeed: 420,
+    /** A hole holds one ball. Others touching it while it is busy are knocked away at this speed. */
+    busyBounce: 520,
+    /** ...and can't be caught again for this long (so the bounce isn't repeated every frame). */
+    busyImmunity: 0.4,
+    /** After the stun the agent is healed and cannot be stunned by a field again for this long. */
+    immunity: 2,
+    minDistPad: 230,
+    /** Seconds the stunned ball shakes and its shake amplitude in px. */
+    shake: 3,
+    minDistBase: 170,
+    minDistAgent: 120,
+    minDistField: 180,
+    margin: 30,
+  },
+  /** Team bases (spawn), as fractions of the play area: left and right side. */
+  bases: [
+    { x: 0.12, y: 0.5 },
+    { x: 0.88, y: 0.5 },
+  ],
+  baseSpread: 110,
+  /** Small triangle next to each ball pointing where its joystick points. */
+  aim: {
+    gap: 7,
+    length: 14,
+    width: 16,
+    idleAlpha: 0.3,
+  },
+  vitals: {
+    barWidth: 56,
+    barHeight: 6,
+    gap: 10,
+    /** Token count turns this color when carrying at least `highlight` tokens. */
+    highlight: 10,
+  },
 } as const;

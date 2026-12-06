@@ -70,7 +70,7 @@ export class SpeechBubble {
     const half = this.width / 2;
     // The tail points at the agent; the box stays inside the arena horizontally.
     const x = Phaser.Math.Clamp(this.agent.x, half + 4, ARENA.width - half - 4);
-    let y = this.agent.y - this.agent.radius - UI.bubbleGap;
+    let y = this.agent.y - this.agent.radius - UI.bubbleGap - (this.agent.bubbleLift ?? 0);
     // Near the top edge, keep the box below the HUD strip.
     y = Math.max(y, ARENA.hudHeight + this.height + TAIL + 4);
     this.root.setPosition(x, y);

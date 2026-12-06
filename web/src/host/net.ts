@@ -140,10 +140,10 @@ class HostNet {
       this.keyboardRound = this.phoneAgents.size === 0;
       this.send({ type: 'start' });
     });
-    bus.on('roundEnd', ({ agents }) => {
+    bus.on('roundEnd', ({ agents, awards: given }) => {
       this.phase = 'result';
       this.clearStates();
-      const awards = assignAwards(agents);
+      const awards = given ?? assignAwards(agents);
       const scores: Record<string, number> = {};
       const awardNames: Record<string, string> = {};
       for (const agent of agents) {

@@ -1,7 +1,7 @@
 /* Agent blob (Role B): movement, context size/speed, dash, invulnerability, power-ups, arena bounds. */
 import Phaser from 'phaser';
-import { AGENT, ARENA, AVATARS, COLORS, DASH, POWERUPS } from './config';
-import type { AgentId, AgentInfo, AgentStats, AgentView, PowerUpKind } from './types';
+import { AGENT, ARENA, AVATARS, COLORS, DASH, POWERUPS, SINGULARITY } from './config';
+import type { AgentId, AgentInfo, AgentStats, AgentView, PowerUpKind, PvpStats } from './types';
 import { avatarFor, avatarSpins, drawAvatar, type AvatarKind } from '../ui/avatars';
 const POWERUP_ICONS: Record<PowerUpKind, string> = { coffee: '☕', tests: '🛡', magnet: '🧲' };
 
@@ -23,6 +23,37 @@ export class Agent implements AgentView {
   /** Seconds of invulnerability left after a hit. */
   invulnerable = 0;
 
+  // --- Singularity mode (unused in the co-op game) ---
+  /** Show the HP bar and token count above the agent. */
+  vitals = false;
+  team: 0 | 1 = 0;
+  hp: number = SINGULARITY.hp.max;
+  /** Knockback velocity (px/s), decays every frame. */
+  knockX = 0;
+  knockY = 0;
+  /** Seconds left stunned in a hallucination field (no control). */
+  stun = 0;
+  /** Caught by a black hole and being dragged to its center: no control at all. */
+  held = false;
+  /** Joystick direction for the aim arrow, and whether the joystick is pushed. */
+  aimX = 1;
+  aimY = 0;
+  aimActive = false;
+  /** Seconds in which hallucination fields can't stun this agent again. */
+  fieldImmune = 0;
+  /** Singularity mode body: fixed size and speed, bounces off edges. */
+  arena = false;
+  /** Inertia rate for "move and slide" (1/s); 0 = direct control (co-op game). */
+  slide = 0;
+  /** Current velocity (px/s), used when slide > 0. */
+  vx = 0;
+  vy = 0;
+  /** Seconds left in which dash hits are ignored. */
+  hitImmunity = 0;
+  /** Enemies already hit by the current dash. */
+  readonly dashVictims = new Set<AgentId>();
+  readonly pvp: PvpStats = { team: 0, committed: 0, spilled: 0, dashHits: 0, falls: 0 };
+
   /** Last non-zero movement direction (used for dashing). */
   private faceX = 1;
   private faceY = 0;
@@ -31,9 +62,19 @@ export class Agent implements AgentView {
 
   private readonly root: Phaser.GameObjects.Container;
   private readonly body: Phaser.GameObjects.Graphics;
+  /** Holds the body; rotated to the squish axis and scaled for stretch and squish. */
+  private readonly squash: Phaser.GameObjects.Container;
+  /** Squish displacement (+ = stretched along squishAngle, - = squashed) and its spring velocity. */
+  private squish = 0;
+  private squishV = 0;
+  private squishAngle = 0;
+  /** Squash container rotation last frame, to keep the logo's own spin steady. */
+  private lastSquashRot = 0;
   private readonly overlay: Phaser.GameObjects.Graphics;
   private readonly label: Phaser.GameObjects.Text;
   private readonly status: Phaser.GameObjects.Text;
+  private readonly stunText: Phaser.GameObjects.Text;
+  private stunTime = 0;
   private readonly fill: number;
   private readonly avatar: AvatarKind;
   private drawnRadius = -1;
@@ -60,16 +101,25 @@ export class Agent implements AgentView {
     this.status = scene.add
       .text(0, 0, '', { fontFamily: 'monospace', fontSize: '13px', color: COLORS.danger, fontStyle: 'bold' })
       .setOrigin(0.5, 1);
-    this.root = scene.add.container(x, y, [this.body, this.overlay, this.label, this.status]).setDepth(10);
+    this.stunText = scene.add
+      .text(0, 0, 'STUNNED', { fontFamily: 'monospace', fontSize: '11px', color: '#ffffff', fontStyle: 'bold' })
+      .setOrigin(0.5)
+      .setVisible(false);
+    this.squash = scene.add.container(0, 0, [this.body]);
+    this.root = scene.add
+      .container(x, y, [this.squash, this.overlay, this.label, this.status, this.stunText])
+      .setDepth(10);
     this.redraw();
   }
 
   get radius(): number {
+    if (this.arena) return SINGULARITY.agent.radius;
     return AGENT.baseRadius + AGENT.radiusPerToken * this.carried;
   }
 
   /** Current walking speed (context slowdown and coffee). */
   get speed(): number {
+    if (this.arena) return SINGULARITY.agent.speed;
     const factor = Math.max(AGENT.minSpeedFactor, 1 - AGENT.slowPerToken * this.carried);
     const coffee = this.powerups.coffee > 0 ? POWERUPS.coffeeSpeed : 1;
     return AGENT.baseSpeed * factor * coffee;
@@ -105,15 +155,36 @@ export class Agent implements AgentView {
     }
     this.dashTime = DASH.duration;
     this.dashCooldown = DASH.cooldown;
+    this.dashVictims.clear();
     return true;
   }
 
   /** Moves by the input direction (dx, dy in -1..1) for dt seconds and clamps to the arena. */
   move(dx: number, dy: number, dt: number): void {
+    const aimLen = Math.hypot(dx, dy);
+    this.aimActive = aimLen > 0.1;
+    if (this.aimActive) {
+      this.aimX = dx / aimLen;
+      this.aimY = dy / aimLen;
+    }
+    if (this.held) {
+      // The black hole moves the ball; nothing else does.
+      this.vx = this.vy = this.knockX = this.knockY = 0;
+      this.dashTime = 0;
+      return;
+    }
+    this.applyKnockback(dt);
+    if (this.stun > 0) {
+      // Stunned: no control, the ball just coasts to a stop.
+      this.steer(0, 0, dt);
+      return;
+    }
     if (this.dashing) {
       const speed = this.speed * DASH.speedMultiplier;
-      this.x += this.dashX * speed * dt;
-      this.y += this.dashY * speed * dt;
+      this.vx = this.dashX * speed;
+      this.vy = this.dashY * speed;
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
       this.clampToArena();
       return;
     }
@@ -126,17 +197,140 @@ export class Agent implements AgentView {
       this.faceX = dx / len;
       this.faceY = dy / len;
     }
-    const speed = this.speed;
+    // Being knocked back takes control away for a moment.
+    const knock = Math.hypot(this.knockX, this.knockY);
+    const K = SINGULARITY.knockback;
+    const control = Math.max(K.minControl, 1 - knock / K.controlLossAt);
+    const speed = this.speed * control;
+    if (this.slide > 0) {
+      this.steer(dx * speed, dy * speed, dt);
+      return;
+    }
     this.x += dx * speed * dt;
     this.y += dy * speed * dt;
     this.clampToArena();
   }
 
+  /** Move and slide: velocity eases towards the target velocity, so the ball drifts a little. */
+  private steer(tx: number, ty: number, dt: number): void {
+    const k = this.slide > 0 ? 1 - Math.exp(-this.slide * dt) : 1;
+    this.vx += (tx - this.vx) * k;
+    this.vy += (ty - this.vy) * k;
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.clampToArena();
+  }
+
+  /** Current dash direction (unit vector). */
+  get dashDir(): { x: number; y: number } {
+    return { x: this.dashX, y: this.dashY };
+  }
+
+  /** Adds a knockback impulse (px/s). */
+  knock(vx: number, vy: number): void {
+    this.knockX += vx;
+    this.knockY += vy;
+  }
+
+  private applyKnockback(dt: number): void {
+    if (this.knockX === 0 && this.knockY === 0) return;
+    this.x += this.knockX * dt;
+    this.y += this.knockY * dt;
+    // Stop at the walls instead of sliding along them forever (arena mode bounces in clampToArena).
+    const r = this.radius;
+    if (!this.arena) {
+      if (this.x <= r || this.x >= ARENA.width - r) this.knockX *= -0.3;
+      if (this.y <= ARENA.hudHeight + r || this.y >= ARENA.height - r) this.knockY *= -0.3;
+    }
+    const decay = Math.exp(-SINGULARITY.knockback.friction * dt);
+    this.knockX *= decay;
+    this.knockY *= decay;
+    if (Math.hypot(this.knockX, this.knockY) < 5) {
+      this.knockX = 0;
+      this.knockY = 0;
+    }
+  }
+
   /** Keeps the whole blob inside the arena (below the HUD strip). */
   clampToArena(): void {
+    if (this.arena) {
+      this.bounceWalls();
+      return;
+    }
     const r = this.radius;
-    this.x = Phaser.Math.Clamp(this.x, r, ARENA.width - r);
-    this.y = Phaser.Math.Clamp(this.y, ARENA.hudHeight + r, ARENA.height - r);
+    const x = Phaser.Math.Clamp(this.x, r, ARENA.width - r);
+    const y = Phaser.Math.Clamp(this.y, ARENA.hudHeight + r, ARENA.height - r);
+    // Slide along the wall: drop only the velocity component into it.
+    if (x !== this.x) this.vx = 0;
+    if (y !== this.y) this.vy = 0;
+    this.x = x;
+    this.y = y;
+  }
+
+  /** Arena mode: bounce off the edges, reflecting walking, knockback and dash velocity. */
+  private bounceWalls(): void {
+    const r = this.radius;
+    const e = SINGULARITY.bounce.restitution;
+    const walls: [number, number, boolean][] = [
+      [1, 0, this.x < r],
+      [-1, 0, this.x > ARENA.width - r],
+      [0, 1, this.y < ARENA.hudHeight + r],
+      [0, -1, this.y > ARENA.height - r],
+    ];
+    for (const [nx, ny, hit] of walls) {
+      if (!hit) continue;
+      // speed into the wall (positive when moving towards it)
+      const into = -(this.vx * nx + this.vy * ny) - (this.knockX * nx + this.knockY * ny);
+      if (nx !== 0) {
+        this.x = nx > 0 ? r : ARENA.width - r;
+        if (this.vx * nx < 0) this.vx = -this.vx * e;
+        if (this.knockX * nx < 0) this.knockX = -this.knockX * e;
+        if (this.dashX * nx < 0) this.dashX = -this.dashX;
+      } else {
+        this.y = ny > 0 ? ARENA.hudHeight + r : ARENA.height - r;
+        if (this.vy * ny < 0) this.vy = -this.vy * e;
+        if (this.knockY * ny < 0) this.knockY = -this.knockY * e;
+        if (this.dashY * ny < 0) this.dashY = -this.dashY;
+      }
+      if (into > 40) this.impact(nx, ny, into);
+    }
+  }
+
+  /** Squashes the ball along the impact normal (nx, ny); speed in px/s sets how much. */
+  impact(nx: number, ny: number, speed: number): void {
+    const Q = SINGULARITY.squish;
+    const amount = Math.min(Q.impactMax, speed / Q.impactPerSpeed);
+    if (amount < 0.03) return;
+    this.squishAngle = Math.atan2(ny, nx);
+    this.squish = -amount;
+    this.squishV = 0;
+  }
+
+  /** Spring for stretch and squish; stretched along the dash while dashing. */
+  private updateSquish(dt: number): void {
+    const Q = SINGULARITY.squish;
+    let target = 0;
+    if (this.dashing) {
+      target = Q.dashStretch;
+      this.squishAngle = Math.atan2(this.dashY, this.dashX);
+    }
+    const acc = Q.stiffness * (target - this.squish) - Q.damping * this.squishV;
+    this.squishV += acc * dt;
+    this.squish += this.squishV * dt;
+    this.squish = Phaser.Math.Clamp(this.squish, -0.5, 0.6);
+  }
+
+  /** Keeps speech bubbles above the HP bar and the stun indicator. */
+  get bubbleLift(): number {
+    if (!this.vitals) return 0;
+    return SINGULARITY.vitals.gap + SINGULARITY.vitals.barHeight + (this.stun > 0 ? 26 : 4);
+  }
+
+  /** Stuns the agent for `seconds` (hallucination field). */
+  stunFor(seconds: number): void {
+    this.stun = seconds;
+    this.stunTime = seconds;
+    this.dashTime = 0;
   }
 
   /** Ticks timers (dash, cooldown, invulnerability, power-ups). */
@@ -144,6 +338,10 @@ export class Agent implements AgentView {
     this.dashTime = Math.max(0, this.dashTime - dt);
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
     this.invulnerable = Math.max(0, this.invulnerable - dt);
+    this.stun = Math.max(0, this.stun - dt);
+    this.fieldImmune = Math.max(0, this.fieldImmune - dt);
+    this.hitImmunity = Math.max(0, this.hitImmunity - dt);
+    if (this.arena) this.updateSquish(dt);
     for (const kind of Object.keys(this.powerups) as PowerUpKind[]) {
       this.powerups[kind] = Math.max(0, this.powerups[kind] - dt);
     }
@@ -153,6 +351,11 @@ export class Agent implements AgentView {
   render(): void {
     this.root.setPosition(this.x, this.y);
     if (this.radius !== this.drawnRadius) this.redraw();
+    // Stretch and squish: scale along squishAngle, keep the area (the logo inside still spins).
+    const sx = 1 + this.squish;
+    this.squash.setRotation(this.squishAngle).setScale(sx, 1 / sx);
+    this.body.rotation -= this.squash.rotation - this.lastSquashRot;
+    this.lastSquashRot = this.squash.rotation;
     // Logos spin while the agent moves, clockwise when heading right (the blob stays still).
     const moved = Math.hypot(this.x - this.lastX, this.y - this.lastY);
     const heading = this.x >= this.lastX ? 1 : -1;
@@ -161,6 +364,11 @@ export class Agent implements AgentView {
     if (avatarSpins(this.avatar) && moved > 0.5) this.body.rotation += heading * moved * AVATARS.spinRate;
     const blinking = this.invulnerable > 0 && Math.floor(this.invulnerable * AGENT.invulnerableBlinkRate) % 2 === 0;
     this.root.setAlpha(blinking ? 0.35 : 1);
+    // Stunned: the ball shakes in place.
+    if (this.stun > 0) {
+      const a = SINGULARITY.fields.shake;
+      this.root.setPosition(this.x + Phaser.Math.FloatBetween(-a, a), this.y + Phaser.Math.FloatBetween(-a, a));
+    }
 
     const r = this.radius;
     const o = this.overlay;
@@ -186,6 +394,12 @@ export class Agent implements AgentView {
       o.strokeCircle(0, 0, POWERUPS.magnetRange);
     }
 
+    if (this.vitals) {
+      if (this.stun <= 0 && !this.held) this.renderAim(o, r);
+      this.renderVitals(o, r);
+      return;
+    }
+
     const icons = (Object.keys(this.powerups) as PowerUpKind[])
       .filter((k) => this.powerups[k] > 0)
       .map((k) => POWERUP_ICONS[k])
@@ -197,6 +411,68 @@ export class Agent implements AgentView {
 
   destroy(): void {
     this.root.destroy();
+  }
+
+  /** Triangle just outside the ball, pointing where the joystick points (faint when released). */
+  private renderAim(o: Phaser.GameObjects.Graphics, r: number): void {
+    const A = SINGULARITY.aim;
+    const ax = this.aimX;
+    const ay = this.aimY;
+    const px = -ay;
+    const py = ax;
+    const base = r + A.gap;
+    const tip = base + A.length;
+    o.fillStyle(this.fill, this.aimActive ? 1 : A.idleAlpha);
+    o.fillTriangle(
+      ax * tip, ay * tip,
+      ax * base + px * A.width / 2, ay * base + py * A.width / 2,
+      ax * base - px * A.width / 2, ay * base - py * A.width / 2,
+    );
+  }
+
+  /** HP bar above the agent with the carried token count next to it. */
+  private renderVitals(o: Phaser.GameObjects.Graphics, r: number): void {
+    const V = SINGULARITY.vitals;
+    const w = V.barWidth;
+    const h = V.barHeight;
+    const x = -w / 2 - 8;
+    const y = -r - V.gap - h;
+    const frac = Phaser.Math.Clamp(this.hp / SINGULARITY.hp.max, 0, 1);
+    const color = frac > 0.6 ? 0x21d789 : frac > 0.3 ? 0xfcf84a : 0xff4d4d;
+    o.fillStyle(0x000000, 0.6);
+    o.fillRoundedRect(x - 1, y - 1, w + 2, h + 2, 3);
+    o.fillStyle(color, 1);
+    if (frac > 0) o.fillRoundedRect(x, y, Math.max(2, w * frac), h, 2);
+    // team color tick on the left edge
+    o.fillStyle(this.fill, 1);
+    o.fillRect(x - 4, y - 1, 3, h + 2);
+    this.status.setText(String(this.carried));
+    this.status.setColor(this.carried >= V.highlight ? '#7ff5ff' : COLORS.text);
+    this.status.setOrigin(0, 0.5);
+    this.status.setPosition(x + w + 5, y + h / 2);
+
+    // Stun indicator: purple pill with a draining bar above the HP bar.
+    this.stunText.setVisible(this.stun > 0);
+    if (this.stun > 0) {
+      const pw = 64;
+      const ph = 16;
+      const py = y - ph - 6;
+      o.fillStyle(0xb345f1, 1);
+      o.fillRoundedRect(-pw / 2, py, pw, ph, ph / 2);
+      o.fillStyle(0xffffff, 0.35);
+      const left = this.stunTime > 0 ? this.stun / this.stunTime : 0;
+      o.fillRoundedRect(-pw / 2 + 3, py + ph - 4, (pw - 6) * left, 2, 1);
+      this.stunText.setPosition(0, py + ph / 2 - 1);
+      // Dizzy stars circling the top of the ball.
+      const t = this.stun * 6;
+      for (let i = 0; i < 3; i++) {
+        const a = t + (i * Math.PI * 2) / 3;
+        const sx = Math.cos(a) * r * 0.7;
+        const sy = -r * 0.85 + Math.sin(a) * r * 0.22;
+        o.fillStyle(0xfcf84a, Math.sin(a) > 0 ? 1 : 0.55);
+        o.fillCircle(sx, sy, 3.5);
+      }
+    }
   }
 
   /** Cooldown progress 0..1 (1 = ready), for the cooldown ring. */

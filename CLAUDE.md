@@ -254,7 +254,7 @@ All messages are JSON objects with a `type` field. `web/src/shared/protocol.ts` 
 | host → server | `create_room` | — | Host socket opens |
 | server → host | `room_created` | `room` (4 letters) | Host shows QR code for `/play.html?room=CODE` |
 | phone → server | `join` | `room`, `name` | Player scans the QR code |
-| server → phone | `joined` | `player` (1–4), `color` | Join accepted |
+| server → phone | `joined` | `player` (1–6 on the `exp/singularity` branch, 1–4 on `main`), `color` | Join accepted |
 | server → phone | `room_full` / `room_not_found` | — | Join rejected |
 | server → host | `player_joined` | `player`, `name`, `color` | Lobby update |
 | server → host | `player_left` | `player`, `name` | Lobby update |
@@ -288,6 +288,12 @@ Phone `action: true` while in the lobby means "start the round" (the host decide
 | `crunch` | — |
 | `codeReview` | — |
 | `roundEnd` | `stats` per agent, `progress`, `target` |
+| `teamScore` | `scores` [pink, blue], `team`, `points`, `agentId` (tokens committed in the shared zone) — Singularity mode (`exp/singularity`) |
+| `mergeConflict` | `active` — Singularity mode |
+| `dashHit` | `attacker`, `victim`, `hp`, `spilled` — Singularity mode |
+| `fieldStun` | `agentId` — Singularity mode |
+
+On `exp/singularity`, `roundEnd` also carries `teams` (scores, winner) and `awards`, and `timer` is reused for the 60 s fight.
 
 ## 8. Team roles
 

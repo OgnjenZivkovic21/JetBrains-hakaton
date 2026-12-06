@@ -30,6 +30,16 @@ export interface GameEvents {
   agentState: { agentId: AgentId; carried: number; max: number; dashReady: boolean };
   /** Round clock, emitted every frame during kickoff and sprint. remaining in seconds. */
   timer: { phase: 'kickoff' | 'sprint'; remaining: number };
+
+  // --- Singularity mode ---
+  /** Team scores changed: agentId left `points` tokens in its own goal. */
+  teamScore: { scores: [number, number]; team: 0 | 1; points: number; agentId: AgentId };
+  /** A dash connected: attacker hit victim, knocking `spilled` tokens out of it. */
+  dashHit: { attacker: AgentId; victim: AgentId; hp: number; spilled: number };
+  /** Both teams are in the commit zone (true: nobody commits) or the conflict ended (false). */
+  mergeConflict: { active: boolean };
+  /** An agent walked (or was pushed) into a hallucination field and is stunned. */
+  fieldStun: { agentId: AgentId };
 }
 
 export type GameEventName = keyof GameEvents;

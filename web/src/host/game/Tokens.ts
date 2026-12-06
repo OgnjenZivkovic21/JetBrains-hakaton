@@ -20,6 +20,10 @@ export class Tokens {
   private dropped: Token[] = [];
   private readonly gfx: Phaser.GameObjects.Graphics;
   private pulse = 0;
+  /** Extra pickup range beyond the agent's radius (Singularity mode). */
+  extraReach = 0;
+  /** Seconds the dropper can't pick its own dropped tokens back up (0 = anyone, anytime). */
+  ownerLock: number = DROPPED.ownerLock;
 
   /**
    * @param blocked returns true where tokens must not spawn (e.g. inside the commit zone).
@@ -36,17 +40,17 @@ export class Tokens {
     while (this.floor.length < TOKENS.floorCount) this.floor.push(this.spawnPoint(agents));
   }
 
-  /** Scatters `count` dropped tokens around (x, y). */
-  drop(x: number, y: number, count: number, droppedBy: AgentId): void {
+  /** Scatters `count` dropped tokens around (x, y), within `scatter` px. */
+  drop(x: number, y: number, count: number, droppedBy: AgentId, scatter: number = DROPPED.scatterRadius): void {
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const dist = Math.sqrt(Math.random()) * DROPPED.scatterRadius;
+      const dist = Math.sqrt(Math.random()) * scatter;
       this.dropped.push({
         x: Phaser.Math.Clamp(x + Math.cos(angle) * dist, TOKENS.radius, ARENA.width - TOKENS.radius),
         y: Phaser.Math.Clamp(y + Math.sin(angle) * dist, ARENA.hudHeight + TOKENS.radius, ARENA.height - TOKENS.radius),
         droppedBy,
         ttl: DROPPED.lifetime,
-        lock: DROPPED.ownerLock,
+        lock: this.ownerLock,
       });
     }
   }
@@ -104,7 +108,7 @@ export class Tokens {
 
   private pickup(list: Token[], agent: Agent, isDropped: boolean): Token[] {
     if (agent.full) return list;
-    const reach = agent.radius + TOKENS.radius;
+    const reach = agent.radius + TOKENS.radius + this.extraReach;
     const kept: Token[] = [];
     for (const t of list) {
       const locked = isDropped && t.droppedBy === agent.id && (t.lock ?? 0) > 0;

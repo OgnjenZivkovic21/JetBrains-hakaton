@@ -9,6 +9,7 @@
  * and numbers from host/game/config.ts.
  */
 import nipplejs from 'nipplejs';
+import { characterFor, TEAMS, teamFor } from '../shared/characters';
 import { AGENT, COLORS, DASH } from '../host/game/config';
 import type { Phase, PhoneToServer, ServerToPhone } from '../shared/protocol';
 import { parseMessage, wsUrl } from '../shared/socket';
@@ -219,7 +220,8 @@ function handleMessage(msg: ServerToPhone): void {
       const name = session?.name ?? nameInput.value.trim();
       stopReconnect();
       setAgentColor(msg.color);
-      playerLabel.textContent = `P${msg.player} · ${name}`;
+      // Singularity mode: the slot decides character and team.
+      playerLabel.textContent = `${characterFor(msg.player).name} · ${name} · ${TEAMS[teamFor(msg.player)].name}`;
       saveName(name);
       show(joinScreen, false);
       show(controllerScreen, true);

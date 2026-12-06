@@ -4,16 +4,16 @@ import QRCode from 'qrcode';
 import { AVATARS, COLORS, ROUND, UI } from '../game/config';
 import { SCENES, type AgentInfo, type GameStartData } from '../game/types';
 import { net } from '../net';
-import { loadLeaderboard } from '../ui/leaderboard';
 import { sfx } from '../ui/Sound';
 import { avatarFor, drawAvatar } from '../ui/avatars';
+import { MAX_PLAYERS } from '../../shared/protocol';
+import { characterFor, TEAMS, teamFor } from '../../shared/characters';
 
 const FONT = '"JetBrains Mono", "Fira Code", Consolas, monospace';
-const MAX_PLAYERS = 4;
 
 const QR = { x: 220, y: 340, size: 280, pad: 14 } as const;
-const CARDS = { x: 440, y: 178, width: 380, height: 88, gap: 16 } as const;
-const BOARD = { x: 860, y: 178, width: 380, height: 400 } as const;
+/** Two team columns with three slots each (Singularity mode). */
+const CARDS = { x: [440, 860], y: 214, width: 380, height: 104, gap: 14 } as const;
 
 export class LobbyScene extends Phaser.Scene {
   private qrLayer!: Phaser.GameObjects.Container;
@@ -45,10 +45,10 @@ export class LobbyScene extends Phaser.Scene {
     net.backToLobby();
 
     this.add
-      .text(640, 64, 'Context Rush', { fontFamily: FONT, fontSize: '56px', fontStyle: 'bold', color: COLORS.text })
+      .text(640, 64, 'Context Rush: Singularity', { fontFamily: FONT, fontSize: '56px', fontStyle: 'bold', color: COLORS.text })
       .setOrigin(0.5);
     this.add
-      .text(640, 118, 'You are AI coding agents. Collect tokens, commit them, ship before the deadline.', {
+      .text(640, 118, 'Team vs team. Commit tokens in the zone up top; both teams inside = merge conflict.', {
         fontFamily: FONT,
         fontSize: '18px',
         color: COLORS.muted,
@@ -87,7 +87,6 @@ export class LobbyScene extends Phaser.Scene {
 
     this.input.keyboard?.on('keydown-SPACE', () => this.requestStart());
 
-    this.drawLeaderboard();
     this.refresh();
     this.updateStartText();
   }
@@ -104,7 +103,7 @@ export class LobbyScene extends Phaser.Scene {
   private updateStartText(): void {
     if (this.autoStartAt !== null) {
       const s = Math.max(1, Math.ceil((this.autoStartAt - this.time.now) / 1000));
-      this.startText.setText(`Sprint starts in ${s}… · press DASH or SPACE to start now`).setColor(COLORS.slots[3]);
+      this.startText.setText(`Fight starts in ${s}… · press DASH or SPACE to start now`).setColor('#FCF84A');
     } else if (net.players().length > 0) {
       this.startText.setText('Press DASH on your phone (or SPACE) to start').setColor(COLORS.text);
     } else {
@@ -205,29 +204,44 @@ export class LobbyScene extends Phaser.Scene {
     const players = net.players();
     const offline = net.status !== 'online';
 
+    for (const team of [0, 1] as const) {
+      this.cardLayer.add(
+        this.add
+          .text(CARDS.x[team], CARDS.y - 22, TEAMS[team].name.toUpperCase(), {
+            fontFamily: FONT,
+            fontSize: '18px',
+            fontStyle: 'bold',
+            color: TEAMS[team].color,
+          })
+          .setOrigin(0, 0.5),
+      );
+    }
+
     for (let slot = 1; slot <= MAX_PLAYERS; slot++) {
-      const y = CARDS.y + (slot - 1) * (CARDS.height + CARDS.gap);
+      const team = teamFor(slot);
+      const x0 = CARDS.x[team];
+      const y = CARDS.y + Math.floor((slot - 1) / 2) * (CARDS.height + CARDS.gap);
       const color = COLORS.slots[slot - 1];
       const colorNum = Phaser.Display.Color.HexStringToColor(color).color;
       const player = players.find((p) => p.id === slot);
 
       const card = this.add.graphics();
       card.fillStyle(0x2b2d30, 1);
-      card.fillRoundedRect(CARDS.x, y, CARDS.width, CARDS.height, 12);
+      card.fillRoundedRect(x0, y, CARDS.width, CARDS.height, 12);
       card.lineStyle(2, colorNum, player ? 1 : 0.25);
-      card.strokeRoundedRect(CARDS.x, y, CARDS.width, CARDS.height, 12);
+      card.strokeRoundedRect(x0, y, CARDS.width, CARDS.height, 12);
 
-      const cx = CARDS.x + 48;
+      const cx = x0 + 48;
       const cy = y + CARDS.height / 2;
-      if (player) {
-        drawAvatar(card, avatarFor(slot), cx, cy, 26, colorNum);
-      } else {
-        card.lineStyle(2, colorNum, 0.35);
-        card.strokeCircle(cx, cy, 24);
+      // The character is fixed by slot, so show it (dimmed) even before someone joins.
+      drawAvatar(card, avatarFor(slot), cx, cy, 28, colorNum);
+      if (!player) {
+        card.fillStyle(0x2b2d30, 0.6);
+        card.fillCircle(cx, cy, 30);
       }
 
       const name = this.add
-        .text(CARDS.x + 96, cy - 14, player ? player.name : 'Waiting for agent…', {
+        .text(x0 + 96, cy - 14, player ? player.name : 'Waiting for agent…', {
           fontFamily: FONT,
           fontSize: '22px',
           fontStyle: player ? 'bold' : 'normal',
@@ -235,7 +249,7 @@ export class LobbyScene extends Phaser.Scene {
         })
         .setOrigin(0, 0.5);
       const sub = this.add
-        .text(CARDS.x + 96, cy + 16, player ? `Agent ${slot} · ready` : offline ? 'phones need the server' : 'scan the QR code', {
+        .text(x0 + 96, cy + 16, player ? `${characterFor(slot).name} · ready` : `${characterFor(slot).name} · ${offline ? 'phones need the server' : 'scan the QR code'}`, {
           fontFamily: FONT,
           fontSize: '15px',
           color: player ? color : COLORS.muted,
@@ -243,50 +257,6 @@ export class LobbyScene extends Phaser.Scene {
         .setOrigin(0, 0.5);
       this.cardLayer.add([card, name, sub]);
     }
-  }
-
-  // ---------- leaderboard ----------
-
-  private drawLeaderboard(): void {
-    const g = this.add.graphics();
-    g.fillStyle(0x2b2d30, 1);
-    g.fillRoundedRect(BOARD.x, BOARD.y, BOARD.width, BOARD.height, 12);
-    this.add.text(BOARD.x + 20, BOARD.y + 18, "TODAY'S BEST SPRINTS", {
-      fontFamily: FONT,
-      fontSize: '16px',
-      fontStyle: 'bold',
-      color: COLORS.muted,
-    });
-
-    const entries = loadLeaderboard();
-    if (entries.length === 0) {
-      this.add.text(BOARD.x + 20, BOARD.y + 64, 'No sprints yet.\nBe the first team to ship!', {
-        fontFamily: FONT,
-        fontSize: '18px',
-        color: COLORS.text,
-        lineSpacing: 6,
-      });
-      return;
-    }
-    const medal = ['#FCF84A', '#dfe1e5', '#E8A36B'];
-    entries.forEach((e, i) => {
-      const y = BOARD.y + 62 + i * 66;
-      this.add
-        .text(BOARD.x + 20, y, `${i + 1}`, { fontFamily: FONT, fontSize: '26px', fontStyle: 'bold', color: medal[i] ?? COLORS.muted })
-        .setOrigin(0, 0);
-      this.add.text(BOARD.x + 56, y, `${e.pct}%`, {
-        fontFamily: FONT,
-        fontSize: '22px',
-        fontStyle: 'bold',
-        color: e.pct >= 100 ? '#21D789' : COLORS.text,
-      });
-      const names = e.names.join(', ');
-      this.add.text(BOARD.x + 56, y + 28, names.length > 34 ? `${names.slice(0, 33)}…` : names, {
-        fontFamily: FONT,
-        fontSize: '14px',
-        color: COLORS.muted,
-      });
-    });
   }
 
   // ---------- status line ----------
@@ -303,7 +273,7 @@ export class LobbyScene extends Phaser.Scene {
     const n = net.players().length;
     if (net.status === 'online') lines.push(`Online · ${n}/${MAX_PLAYERS} agents joined`);
     else if (net.status === 'connecting') lines.push('Connecting…');
-    else lines.push('No server: keyboard mode (2 players)');
+    else lines.push('No server: keyboard mode (1v1)');
     lines[lines.length - 1] += sfx.isMuted ? ' · sound off (M)' : ' · M mutes sound';
     this.statusText.setText(lines.join('\n'));
   }
@@ -327,6 +297,6 @@ export class LobbyScene extends Phaser.Scene {
               { id: 2, name: AVATARS.keyboardNames[1], color: COLORS.slots[1] },
             ],
           };
-    this.scene.start(SCENES.game, data);
+    this.scene.start(SCENES.arena, data);
   }
 }

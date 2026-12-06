@@ -101,17 +101,17 @@ class SocketsTest {
     }
 
     @Test
-    fun `fifth player gets room_full`() = withServer { client ->
+    fun `seventh player gets room_full`() = withServer { client ->
         val (host, room) = client.host()
-        for (i in 1..4) {
+        for (i in 1..MAX_PLAYERS) {
             val (_, joined) = client.phone(room, "P$i")
             assertEquals(i, joined.getValue("player").jsonPrimitive.int)
             assertEquals(SLOT_COLORS[i - 1], joined.getValue("color").jsonPrimitive.content)
             host.expect("player_joined")
         }
-        val fifth = client.webSocketSession("/ws/player")
-        fifth.sendJson("""{"type":"join","room":"$room","name":"P5"}""")
-        fifth.expect("room_full")
+        val extra = client.webSocketSession("/ws/player")
+        extra.sendJson("""{"type":"join","room":"$room","name":"P7"}""")
+        extra.expect("room_full")
     }
 
     @Test

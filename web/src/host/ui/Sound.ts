@@ -106,6 +106,14 @@ class Sfx {
   countdown(go: boolean): void {
     this.tone(go ? 880 : 440, go ? 0.3 : 0.12, 'square', 0.2);
   }
+  /** A syllable of the Air face talking (DelegateScene). */
+  talk(): void {
+    this.tone(300 + Math.random() * 160, 0.04, 'triangle', 0.12);
+  }
+  /** Whoosh as the gloves throw the marbles into the arena. */
+  whoosh(): void {
+    this.tone(220, 0.35, 'sine', 0.22, 0, 900);
+  }
   join(): void {
     this.tone(660, 0.06, 'triangle', 0.25);
     this.tone(990, 0.1, 'triangle', 0.25, 0.06);

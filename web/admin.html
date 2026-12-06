@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>Air Arena — Admin</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        background: #1e1f22;
+        color: #e8e8ea;
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        -webkit-tap-highlight-color: transparent;
+      }
+      body {
+        padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+      }
+      button,
+      input {
+        touch-action: manipulation;
+        font: inherit;
+      }
+      .hidden {
+        display: none !important;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 4px 0 2px;
+      }
+      h1 span {
+        color: #ff318c;
+      }
+      .sub {
+        color: #9a9aa2;
+        font-size: 14px;
+        margin: 0 0 16px;
+      }
+      .card {
+        background: #2b2d31;
+        border: 1px solid #3c3c42;
+        border-radius: 14px;
+        padding: 14px;
+        margin-bottom: 14px;
+      }
+      .card h2 {
+        font-size: 13px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #9a9aa2;
+        margin: 0 0 10px;
+      }
+      label.field {
+        display: block;
+        font-size: 14px;
+        color: #c8c8ce;
+        margin: 10px 0 6px;
+      }
+      input[type='text'],
+      input[type='password'] {
+        width: 100%;
+        padding: 14px;
+        font-size: 18px;
+        border: 2px solid #3c3c42;
+        border-radius: 12px;
+        background: #1e1f22;
+        color: #fff;
+      }
+      .btn {
+        display: block;
+        width: 100%;
+        border: 0;
+        border-radius: 12px;
+        padding: 14px;
+        font-size: 17px;
+        font-weight: 800;
+        background: #087cfa;
+        color: #fff;
+        margin-top: 10px;
+      }
+      .btn:disabled {
+        opacity: 0.35;
+      }
+      .btn.ghost {
+        background: #3c3c42;
+      }
+      .btn.danger {
+        background: #c4314b;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+      }
+      .row .btn {
+        flex: 1;
+      }
+      .error {
+        color: #ff6b81;
+        min-height: 20px;
+        font-size: 14px;
+        margin-top: 10px;
+      }
+      .status {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 15px;
+      }
+      .pill {
+        border-radius: 999px;
+        padding: 4px 10px;
+        font-size: 13px;
+        font-weight: 700;
+        background: #3c3c42;
+      }
+      .pill.live {
+        background: #21d789;
+        color: #102018;
+      }
+      .setting {
+        padding: 10px 0;
+        border-top: 1px solid #3c3c42;
+      }
+      .setting:first-of-type {
+        border-top: 0;
+      }
+      .setting .head {
+        display: flex;
+        justify-content: space-between;
+        font-size: 15px;
+        margin-bottom: 8px;
+      }
+      .setting .head b {
+        color: #fcf84a;
+      }
+      input[type='range'] {
+        width: 100%;
+        accent-color: #ff318c;
+        height: 28px;
+      }
+      .seg {
+        display: flex;
+        background: #1e1f22;
+        border-radius: 10px;
+        padding: 3px;
+        gap: 3px;
+      }
+      .seg button {
+        flex: 1;
+        border: 0;
+        border-radius: 8px;
+        padding: 10px 0;
+        background: transparent;
+        color: #c8c8ce;
+        font-weight: 700;
+        font-size: 15px;
+      }
+      .seg button.on {
+        background: #ff318c;
+        color: #fff;
+      }
+      .switch {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 15px;
+      }
+      .switch input {
+        width: 52px;
+        height: 30px;
+        accent-color: #21d789;
+      }
+      .players {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .players li {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 8px 0;
+        border-top: 1px solid #3c3c42;
+        font-size: 16px;
+      }
+      .players li:first-child {
+        border-top: 0;
+      }
+      .dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        margin-right: 8px;
+      }
+      .players .kick {
+        border: 0;
+        border-radius: 8px;
+        padding: 6px 12px;
+        background: #c4314b;
+        color: #fff;
+        font-weight: 700;
+        font-size: 14px;
+      }
+      .muted {
+        color: #9a9aa2;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Air Arena <span>Admin</span></h1>
+    <p class="sub" id="subtitle">Booth control panel</p>
+
+    <section id="login" class="card">
+      <h2>Log in</h2>
+      <label class="field" for="room-input">Room code (leave empty if there is only one booth)</label>
+      <input id="room-input" type="text" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="ABCD" />
+      <label class="field" for="pin-input">Admin PIN (printed by the server at startup)</label>
+      <input id="pin-input" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" />
+      <button id="login-btn" class="btn">Open panel</button>
+      <div id="login-error" class="error"></div>
+    </section>
+
+    <div id="panel" class="hidden">
+      <section class="card">
+        <div class="status">
+          <span>Room <b id="room-code">—</b></span>
+          <span id="screen-pill" class="pill">—</span>
+        </div>
+        <div id="conn" class="error"></div>
+        <div class="row">
+          <button id="start-btn" class="btn">Start round</button>
+          <button id="lobby-btn" class="btn ghost">Back to lobby</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Players</h2>
+        <ul id="players" class="players"></ul>
+        <div id="bots-line" class="muted"></div>
+      </section>
+
+      <section class="card">
+        <h2>Game</h2>
+        <div class="setting">
+          <div class="head"><span>Round length</span><b id="round-val"></b></div>
+          <input id="round" type="range" />
+        </div>
+        <div class="setting">
+          <div class="head"><span>Bots per team (at least)</span></div>
+          <div class="seg" id="bots"></div>
+        </div>
+        <div class="setting">
+          <div class="head"><span>Hallucinations</span></div>
+          <div class="seg" id="hallucinations"></div>
+        </div>
+        <div class="setting switch">
+          <span>Secret ending (10 hallucinations)</span>
+          <input id="secret" type="checkbox" />
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Sound</h2>
+        <div class="setting">
+          <div class="head"><span>Music</span><b id="music-val"></b></div>
+          <input id="music" type="range" min="0" max="100" step="5" />
+        </div>
+        <div class="setting">
+          <div class="head"><span>Effects</span><b id="sfx-val"></b></div>
+          <input id="sfx" type="range" min="0" max="100" step="5" />
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Today's scoreboard</h2>
+        <button id="reset-btn" class="btn danger">Reset scoreboard</button>
+      </section>
+
+      <button id="logout-btn" class="btn ghost">Log out</button>
+    </div>
+
+    <script type="module" src="/src/admin/main.ts"></script>
+  </body>
+</html>

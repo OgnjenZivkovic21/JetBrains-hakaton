@@ -2,7 +2,7 @@
  * WebSocket URL on the same host the page was loaded from.
  * In dev, Vite proxies /ws to the Ktor server on :8080; in production Ktor serves both.
  */
-export function wsUrl(path: '/ws/host' | '/ws/player'): string {
+export function wsUrl(path: '/ws/host' | '/ws/player' | '/ws/admin'): string {
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${protocol}//${location.host}${path}`;
 }

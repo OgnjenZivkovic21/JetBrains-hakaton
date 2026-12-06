@@ -36,6 +36,7 @@ const MESSAGES = {
   reconnecting: 'Connection lost — reconnecting…',
   missingRoom: 'Enter the 4-letter room code from the screen',
   missingName: 'Enter a name',
+  kicked: 'You were removed by the booth staff.',
 } as const;
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -249,6 +250,9 @@ function handleMessage(msg: ServerToPhone): void {
     case 'room_not_found':
       // While reconnecting, a missing room means the booth screen restarted with a new code.
       showJoin(reconnecting() ? MESSAGES.hostLeft : MESSAGES.roomNotFound);
+      break;
+    case 'kicked':
+      showJoin(MESSAGES.kicked);
       break;
     case 'game_state':
       phase = msg.phase;

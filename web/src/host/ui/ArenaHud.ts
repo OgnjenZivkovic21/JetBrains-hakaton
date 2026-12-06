@@ -2,6 +2,7 @@
  * Singularity mode HUD: team scores and clock on the top strip, kickoff countdown,
  * merge-conflict banner and sounds. Driven by bus events only.
  */
+import { settings } from '../game/settings';
 import Phaser from 'phaser';
 import { ARENA, SINGULARITY } from '../game/config';
 import { onScene } from '../game/events';
@@ -230,7 +231,7 @@ export class ArenaHud {
     if (phase === 'kickoff') {
       // The team intro (TeamIntro) plays during the kickoff.
       this.lastCount = 1;
-      this.clock.setText(`${Math.floor(SINGULARITY.round / 60)}:${String(SINGULARITY.round % 60).padStart(2, '0')}`);
+      this.clock.setText(`${Math.floor(settings.round / 60)}:${String(settings.round % 60).padStart(2, '0')}`);
       return;
     }
     if (this.lastCount !== 0) {

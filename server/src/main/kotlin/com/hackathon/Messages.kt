@@ -3,6 +3,7 @@ package com.hackathon
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 
 /*
  * Message protocol (CLAUDE.md section 6).
@@ -60,6 +61,10 @@ data class HostPlayerEvent(val player: Int, val event: PlayerEventKind) : HostTo
 @Serializable @SerialName("end")
 data class End(val scores: Map<String, Int>, val awards: Map<String, String>) : HostToServer
 
+/** Settings, players and screen for the admin panel; relayed as is to every admin of the room. */
+@Serializable @SerialName("admin_state")
+data class HostAdminState(val state: JsonObject) : HostToServer
+
 // ---------- server -> host ----------
 
 @Serializable
@@ -76,6 +81,17 @@ data class PlayerLeft(val player: Int, val name: String) : ServerToHost
 
 @Serializable @SerialName("input")
 data class HostInput(val player: Int, val dx: Double, val dy: Double, val action: Boolean) : ServerToHost
+
+/** An admin logged in: the host answers with admin_state. */
+@Serializable @SerialName("admin_joined")
+data object AdminJoined : ServerToHost
+
+/** New settings from the admin panel (opaque to the server: the host validates them). */
+@Serializable @SerialName("admin_settings")
+data class ToHostAdminSettings(val settings: JsonObject) : ServerToHost
+
+@Serializable @SerialName("admin_action")
+data class ToHostAdminAction(val action: String) : ServerToHost
 
 // ---------- phone -> server ----------
 
@@ -120,11 +136,52 @@ data class PhonePlayerState(val carried: Int, val max: Int, val dashReady: Boole
 @Serializable @SerialName("player_event")
 data class PhonePlayerEvent(val event: PlayerEventKind) : ServerToPhone
 
+/** Removed by an admin: the phone shows a message and does not reconnect. */
+@Serializable @SerialName("kicked")
+data object Kicked : ServerToPhone
+
+// ---------- admin panel -> server ----------
+
+@Serializable
+sealed interface AdminToServer
+
+/** Log in with the PIN; an empty room means the only open room. */
+@Serializable @SerialName("admin_auth")
+data class AdminAuth(val room: String = "", val pin: String) : AdminToServer
+
+@Serializable @SerialName("admin_settings")
+data class AdminSettings(val settings: JsonObject) : AdminToServer
+
+/** start / lobby / reset_board (the host decides what they do). */
+@Serializable @SerialName("admin_action")
+data class AdminAction(val action: String) : AdminToServer
+
+/** Removes a phone player from the room. */
+@Serializable @SerialName("admin_kick")
+data class AdminKick(val player: Int) : AdminToServer
+
+// ---------- server -> admin panel ----------
+
+@Serializable
+sealed interface ServerToAdmin
+
+@Serializable @SerialName("admin_ok")
+data class AdminOk(val room: String) : ServerToAdmin
+
+/** reason: "pin" (wrong PIN) or "room" (no such room). */
+@Serializable @SerialName("admin_denied")
+data class AdminDenied(val reason: String) : ServerToAdmin
+
+@Serializable @SerialName("admin_state")
+data class AdminState(val state: JsonObject) : ServerToAdmin
+
 // ---------- helpers ----------
 
 fun encode(message: ServerToHost): String = ProtocolJson.encodeToString(ServerToHost.serializer(), message)
 
 fun encode(message: ServerToPhone): String = ProtocolJson.encodeToString(ServerToPhone.serializer(), message)
+
+fun encode(message: ServerToAdmin): String = ProtocolJson.encodeToString(ServerToAdmin.serializer(), message)
 
 /** Returns null for malformed or unknown messages, so a bad client can't crash a socket. */
 fun decodeFromHost(text: String): HostToServer? =
@@ -132,3 +189,6 @@ fun decodeFromHost(text: String): HostToServer? =
 
 fun decodeFromPhone(text: String): PhoneToServer? =
     runCatching { ProtocolJson.decodeFromString(PhoneToServer.serializer(), text) }.getOrNull()
+
+fun decodeFromAdmin(text: String): AdminToServer? =
+    runCatching { ProtocolJson.decodeFromString(AdminToServer.serializer(), text) }.getOrNull()

@@ -12,6 +12,7 @@ import { loadArenaBest } from '../ui/arenaBest';
 import { ideTexture, newMatchup, preloadIcons } from '../game/matchup';
 import { sfx } from '../ui/Sound';
 import { music } from '../ui/Music';
+import { onSettings, settings } from '../game/settings';
 import { addAvatar, avatarFor } from '../ui/avatars';
 import { MAX_PLAYERS } from '../../shared/protocol';
 import { characterFor, shuffleCharacters, teamFor } from '../../shared/characters';
@@ -46,6 +47,11 @@ const PANEL = { bg: 0x1e1f22, card: 0x2b2d30, border: 0x43454a, empty: 0x5a5d63,
 
 /** Slots played by bots (kept between lobbies). A phone that joins into one takes it over. */
 const botSlots = new Set<number>();
+
+/** Bots sitting in the lobby right now (admin panel status). */
+export function lobbyBotCount(): number {
+  return botSlots.size;
+}
 
 export class LobbyScene extends Phaser.Scene {
   private qrLayer!: Phaser.GameObjects.Container;
@@ -163,6 +169,14 @@ export class LobbyScene extends Phaser.Scene {
       }),
       net.on('action', (id) => this.toggleReady(id)),
     ];
+    // admin panel: bots per team or round length changed
+    offs.push(
+      onSettings(() => {
+        this.fillBots();
+        this.checkReady();
+        this.refresh();
+      }),
+    );
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => offs.forEach((off) => off()));
 
     this.input.keyboard?.on('keydown-SPACE', () => this.requestStart());
@@ -229,7 +243,9 @@ export class LobbyScene extends Phaser.Scene {
     botSlots.clear();
     const humans = [0, 0];
     for (let s = 1; s <= MAX_PLAYERS; s++) if (!this.canBot(s)) humans[teamFor(s)]++;
-    const size = Math.min(MAX_PLAYERS / 2, Math.max(SINGULARITY.bots.teamSize, humans[0], humans[1]));
+    // admin setting: 0 = no bots at all (only while phones are there; an empty lobby still plays all-bot rounds)
+    if (settings.bots === 0 && net.players().length > 0) return;
+    const size = Math.min(MAX_PLAYERS / 2, Math.max(settings.bots, humans[0], humans[1]));
     for (const t of [0, 1]) {
       let count = humans[t];
       for (let s = 1; s <= MAX_PLAYERS && count < size; s++) {
@@ -284,6 +300,11 @@ export class LobbyScene extends Phaser.Scene {
       .on('pointerdown', open);
     void hit;
     this.input.keyboard?.on('keydown-S', open);
+  }
+
+  /** Admin panel "Start round": like SPACE, without the input guard. */
+  startNow(): void {
+    this.startRound();
   }
 
   /** SPACE: the host starts right away (keyboard play, or to skip waiting). */
@@ -626,7 +647,7 @@ export class LobbyScene extends Phaser.Scene {
       pillColor = 0xfcf84a;
     }
     const best = loadArenaBest();
-    const info = `${SINGULARITY.round} s fight   ·   ${best ? `Best today: ${best.name} ${best.score} pts` : 'No rounds yet today'}`;
+    const info = `${settings.round} s fight   ·   ${best ? `Best today: ${best.name} ${best.score} pts` : 'No rounds yet today'}`;
     const key = `${pill}|${info}`;
     if (key === this.lastBottom) return;
     this.lastBottom = key;

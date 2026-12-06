@@ -14,6 +14,7 @@
 import { MUSIC, SINGULARITY } from '../game/config';
 import { bus } from '../game/events';
 import { sfx } from './Sound';
+import { onSettings, settings } from '../game/settings';
 
 export type Mood = 'off' | 'lobby' | 'kickoff' | 'fight' | 'final' | 'slow' | 'result';
 
@@ -86,6 +87,7 @@ class Music {
   private send: GainNode | null = null;
   private echo: DelayNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
+  private makeup: GainNode | null = null;
 
   constructor() {
     if (typeof window === 'undefined') return;
@@ -97,6 +99,14 @@ class Music {
       else this.play('fight');
     });
     bus.on('roundEnd', () => this.play('result'));
+    onSettings(() => {
+      if (this.makeup) this.makeup.gain.value = this.level();
+    });
+  }
+
+  /** Output level: MUSIC.makeup scaled by the admin's music setting. */
+  private level(): number {
+    return MUSIC.makeup * (settings.music / 100);
   }
 
   /** Switches the mood; most changes wait for the next beat so the groove doesn't stumble. */
@@ -182,7 +192,8 @@ class Music {
     comp.attack.value = 0.005;
     comp.release.value = 0.2;
     const makeup = ctx.createGain();
-    makeup.gain.value = MUSIC.makeup;
+    makeup.gain.value = this.level();
+    this.makeup = makeup;
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -2;
     limiter.knee.value = 0;

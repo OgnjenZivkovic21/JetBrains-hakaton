@@ -4,6 +4,7 @@
  * M toggles mute (remembered in localStorage).
  */
 import { FX, SOUND } from '../game/config';
+import { onSettings, settings } from '../game/settings';
 
 type Wave = OscillatorType;
 
@@ -29,6 +30,16 @@ class Sfx {
       if (e.key === 'm' || e.key === 'M') this.toggleMute();
     });
     window.addEventListener('pointerdown', unlock);
+    onSettings(() => this.applyVolume());
+  }
+
+  /** Effects level: the SOUND volume scaled by the admin's sfx setting, 0 when muted. */
+  private level(): number {
+    return this.muted ? 0 : SOUND.volume * (settings.sfx / 100);
+  }
+
+  private applyVolume(): void {
+    if (this.master) this.master.gain.value = this.level();
   }
 
   get isMuted(): boolean {
@@ -37,7 +48,7 @@ class Sfx {
 
   toggleMute(): void {
     this.muted = !this.muted;
-    if (this.master) this.master.gain.value = this.muted ? 0 : SOUND.volume;
+    this.applyVolume();
     try {
       localStorage.setItem(SOUND.storageKey, this.muted ? '1' : '0');
     } catch {
@@ -134,7 +145,7 @@ class Sfx {
       if (!Ctor) return false;
       this.ctx = new Ctor();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : SOUND.volume;
+      this.master.gain.value = this.level();
       this.master.connect(this.ctx.destination);
       return true;
     } catch {

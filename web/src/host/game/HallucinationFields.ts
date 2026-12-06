@@ -4,6 +4,7 @@
  * garbage values (NaN, null, 0xDEAD...) drifting inside and flickering noise pixels.
  * The first ball that touches one is caught, dragged to its center and stunned there; the field then closes.
  */
+import { hallucinationLevel } from './settings';
 import Phaser from 'phaser';
 import { BOUNDS, SINGULARITY } from './config';
 import type { Agent } from './Agent';
@@ -64,8 +65,9 @@ export class HallucinationFields {
       if (this.fields[i].age >= F.lifetime && !this.fields[i].caught) this.remove(i);
     }
     if (elapsed >= this.nextAt) {
-      this.nextAt = elapsed + F.every;
-      if (this.fields.length < F.max) this.spawn(agents);
+      const level = hallucinationLevel();
+      this.nextAt = elapsed + F.every * (level?.every ?? 1);
+      if (level && this.fields.length < level.max) this.spawn(agents);
     }
 
     // Catch: no way through, any ball that touches the field is caught.

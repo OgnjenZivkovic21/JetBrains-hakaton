@@ -103,6 +103,15 @@ cd web && npm run build      # strict TypeScript check + production build
 - [ ] Backup tested: phone hotspot (see above) and keyboard round (SPACE)
 - [ ] `demo/` has the Air session screenshots for the presentation
 
+## Admin panel (staff phone)
+
+Open `http://<server>/admin.html` on a staff phone and log in with the admin PIN. Set it with the
+`ADMIN_PIN` env variable (e.g. `ADMIN_PIN=482913 ./gradlew :server:run`); without it the server prints a
+random PIN at startup (`Admin panel: ... PIN ...` in the log). Leave the room code empty when only one
+booth screen is open. The panel starts / stops rounds, changes the round length, bots, hallucinations,
+secret ending and volumes, resets today's scoreboard and can remove a player. Settings are kept on the
+booth screen (localStorage).
+
 ## Playing across networks (players not on the booth Wi-Fi)
 
 Phones only need to reach the Ktor server over HTTPS; the game itself runs on the booth screen.

@@ -5,7 +5,7 @@
  * Must work offline: if the server is not reachable, the game runs in keyboard mode
  * and this class keeps retrying quietly in the background.
  */
-import type { HostToServer, Phase, PlayerEventKind, PlayerId, ServerToHost } from '../shared/protocol';
+import type { AdminActionKind, AdminSettings, HostToServer, Phase, PlayerEventKind, PlayerId, ServerToHost } from '../shared/protocol';
 import { parseMessage, wsUrl } from '../shared/socket';
 import { assignAwards } from './awards';
 import { bus, type GameEvents } from './game/events';
@@ -32,6 +32,10 @@ export interface NetEvents {
   playerLeft: NetPlayer;
   /** Rising edge of a phone's action button (pressed this message, not pressed before). */
   action: PlayerId;
+  /** Admin panel (host/admin.ts): logged in, new settings (unvalidated), or an action. */
+  adminJoined: null;
+  adminSettings: Partial<AdminSettings>;
+  adminAction: AdminActionKind;
 }
 
 type Listeners = { [K in keyof NetEvents]: Set<(payload: NetEvents[K]) => void> };
@@ -79,6 +83,9 @@ class HostNet {
     playerJoined: new Set(),
     playerLeft: new Set(),
     action: new Set(),
+    adminJoined: new Set(),
+    adminSettings: new Set(),
+    adminAction: new Set(),
   };
 
   /** Opens the host socket and creates a room. Reconnects automatically. Safe to call twice. */
@@ -295,6 +302,15 @@ class HostNet {
         if (next.action && !previous.action) this.emit('action', message.player);
         break;
       }
+      case 'admin_joined':
+        this.emit('adminJoined', null);
+        break;
+      case 'admin_settings':
+        if (typeof message.settings === 'object' && message.settings !== null) this.emit('adminSettings', message.settings);
+        break;
+      case 'admin_action':
+        this.emit('adminAction', message.action);
+        break;
     }
   }
 

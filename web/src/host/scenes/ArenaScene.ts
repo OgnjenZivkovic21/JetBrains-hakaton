@@ -7,6 +7,7 @@
  * Hallucination fields stun whoever enters them (no healing). Movement slides a little.
  * Talks to UI / banter / net only through the event bus.
  */
+import { settings } from '../game/settings';
 import { BotBrain, type BotWorld } from '../game/Bot';
 import Phaser from 'phaser';
 import { arenaAwards } from '../arenaAwards';
@@ -49,6 +50,8 @@ export class ArenaScene extends Phaser.Scene {
   private tokens!: Tokens;
   private pad!: CommitPad;
   private conflict = false;
+  /** Round length (s), taken from the admin settings when the round starts. */
+  private roundLength: number = settings.round;
   /** How long the current merge conflict has lasted (s); at pad.conflict.after everyone is ejected. */
   private conflictTime = 0;
   private fields!: HallucinationFields;
@@ -84,6 +87,7 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   create(data: GameStartData): void {
+    this.roundLength = settings.round;
     this.agents = [];
     this.touching.clear();
     this.lastState.clear();
@@ -205,13 +209,13 @@ export class ArenaScene extends Phaser.Scene {
       return;
     }
     // Finale: the last second plays in slow motion.
-    if (S.round - this.elapsed <= J.finale.at) {
+    if (this.roundLength - this.elapsed <= J.finale.at) {
       this.finale = true;
       dt *= J.finale.slow;
     }
 
     this.elapsed += dt;
-    const remaining = Math.max(0, S.round - this.elapsed);
+    const remaining = Math.max(0, this.roundLength - this.elapsed);
     bus.emit('timer', { phase: 'sprint', remaining });
 
     for (const agent of this.agents) {
@@ -263,7 +267,7 @@ export class ArenaScene extends Phaser.Scene {
   debugState(): object {
     return {
       phase: this.phase,
-      remaining: S.round - this.elapsed,
+      remaining: this.roundLength - this.elapsed,
       scores: this.scores,
       agents: this.agents.map((a) => ({
         id: a.id, team: a.team, x: a.x, y: a.y, r: a.radius, hp: a.hp, carried: a.carried,
@@ -413,7 +417,7 @@ export class ArenaScene extends Phaser.Scene {
     agent.pvp.falls += 1;
     bus.emit('fieldStun', { agentId: agent.id });
     // Secret ending: hallucinate often enough and the developer gives up.
-    if (agent.pvp.falls >= S.secretWin.falls) this.endRound(agent);
+    if (settings.secretEnding && agent.pvp.falls >= S.secretWin.falls) this.endRound(agent);
   }
 
   /** Stun over: a short immunity so the ball can walk away (hallucinations don't heal). */

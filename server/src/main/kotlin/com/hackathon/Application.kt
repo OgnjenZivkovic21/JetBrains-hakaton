@@ -25,6 +25,14 @@ val PORT: Int = System.getenv("PORT")?.toIntOrNull() ?: 8080
  */
 val PUBLIC_URL: String? = System.getenv("PUBLIC_URL")?.trim()?.trimEnd('/')?.takeIf { it.startsWith("http") }
 
+/**
+ * PIN of the admin panel (admin.html): the ADMIN_PIN env variable, else a random 6-digit PIN
+ * printed at startup (a new one on every start).
+ */
+val ADMIN_PIN_FROM_ENV: Boolean = !System.getenv("ADMIN_PIN").isNullOrBlank()
+val ADMIN_PIN: String = System.getenv("ADMIN_PIN")?.trim()?.takeIf { it.isNotEmpty() }
+    ?: (100_000..999_999).random().toString()
+
 private val log = LoggerFactory.getLogger("Application")
 
 fun main() {
@@ -41,6 +49,7 @@ fun Application.module() {
     }
     routing {
         gameSockets()
+        adminSocket()
         // Read by the booth screen (net.ts) to build the QR code link.
         get("/api/config") {
             val url = PUBLIC_URL?.let { "\"" + it.replace("\"", "") + "\"" } ?: "null"
@@ -57,6 +66,9 @@ private fun printBoothHelp() {
     if (Thread.currentThread().contextClassLoader.getResource("static/host.html") == null) {
         log.warn("No web build found. Run 'cd web && npm run build' first, or use the Vite dev server (npm run dev).")
     }
+    val pinNote = if (ADMIN_PIN_FROM_ENV) "PIN from ADMIN_PIN" else "PIN $ADMIN_PIN (random, set ADMIN_PIN to fix it)"
+    val adminBase = PUBLIC_URL ?: lanAddresses().firstOrNull()?.let { "http://$it:$PORT" } ?: "http://localhost:$PORT"
+    log.info("Admin panel: $adminBase/admin.html  ($pinNote)")
     if (PUBLIC_URL != null) {
         log.info("Public URL: $PUBLIC_URL  (phones join through it from any network)")
         log.info("Booth screen: open http://localhost:$PORT/ or $PUBLIC_URL/")

@@ -21,6 +21,7 @@ export default defineConfig({
       input: {
         host: resolve(import.meta.dirname, 'host.html'),
         play: resolve(import.meta.dirname, 'play.html'),
+        admin: resolve(import.meta.dirname, 'admin.html'),
       },
     },
   },

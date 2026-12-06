@@ -297,6 +297,19 @@ export const SOUND = {
   storageKey: 'context-rush.muted',
 } as const;
 
+/** Admin panel (admin.html): ranges of the settings and what the hallucination levels mean. */
+export const ADMIN = {
+  storageKey: 'air-arena.settings',
+  round: { min: 30, max: 180, step: 15 },
+  botsMax: 3,
+  /** Hallucination levels: spawn interval multiplier and how many can be on the map. */
+  hallucinations: {
+    few: { every: 1.7, max: 2 },
+    normal: { every: 1, max: 4 },
+    chaos: { every: 0.55, max: 7 },
+  },
+} as const;
+
 /** Adaptive background music (ui/Music.ts): synthesized, no files. M mutes it with the effects. */
 export const MUSIC = {
   /** Music level into its compressor; `makeup` is the gain after it (a limiter keeps the peaks clean). */

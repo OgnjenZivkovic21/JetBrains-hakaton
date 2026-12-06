@@ -5,6 +5,7 @@ import io.ktor.websocket.WebSocketSession
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArraySet
 
 /** Singularity mode: up to 3v3. */
 const val MAX_PLAYERS = 6
@@ -21,6 +22,8 @@ class PlayerConn(val id: Int, val name: String, val color: String, val session: 
 class Room(val code: String, val host: WebSocketSession) {
     private val mutex = Mutex()
     private val slots = arrayOfNulls<PlayerConn>(MAX_PLAYERS)
+    /** Logged-in admin panels of this room. */
+    val admins = CopyOnWriteArraySet<WebSocketSession>()
 
     /** Last phase announced by the host, sent to phones that join late. */
     @Volatile
@@ -65,6 +68,11 @@ class Room(val code: String, val host: WebSocketSession) {
     }
 
     suspend fun sendToHost(message: ServerToHost) = host.sendSafely(encode(message))
+
+    suspend fun sendToAdmins(message: ServerToAdmin) {
+        val text = encode(message)
+        for (admin in admins) admin.sendSafely(text)
+    }
 }
 
 object Rooms {
@@ -79,6 +87,9 @@ object Rooms {
     }
 
     fun find(code: String): Room? = rooms[code.trim().uppercase()]
+
+    /** The only open room, if exactly one is open (the admin panel then needs no room code). */
+    fun only(): Room? = rooms.values.filter { !it.closed }.singleOrNull()
 
     fun remove(room: Room) {
         rooms.remove(room.code, room)

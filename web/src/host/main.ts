@@ -2,6 +2,7 @@
 import Phaser from 'phaser';
 import { ARENA } from './game/config';
 import { net } from './net';
+import { initAdmin } from './admin';
 import { GameScene } from './scenes/GameScene';
 import { LobbyScene } from './scenes/LobbyScene';
 import { ResultScene } from './scenes/ResultScene';
@@ -11,7 +12,7 @@ import { ScoreboardScene } from './scenes/ScoreboardScene';
 
 net.connect();
 
-new Phaser.Game({
+const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
   width: ARENA.width,
@@ -21,3 +22,5 @@ new Phaser.Game({
   // Singularity branch: the lobby starts ArenaScene; GameScene (co-op) stays registered.
   scene: [LobbyScene, GameScene, ResultScene, ArenaScene, ArenaResultScene, ScoreboardScene],
 });
+
+initAdmin(game);

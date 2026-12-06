@@ -58,6 +58,15 @@ export function loadArenaBest(): BoardEntry | null {
  * Records a won round. Returns its rank on today's board (1 = new best), or null if it was not
  * recorded (no winner names, no points, or not good enough for the board).
  */
+/** Admin panel: forget today's scoreboard. */
+export function clearBoard(): void {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // no storage: the board was empty anyway
+  }
+}
+
 export function saveArenaRound(entry: Omit<BoardEntry, 'at'> | null): { rank: number; at: number } | null {
   if (!entry || entry.score <= 0) return null;
   const at = Date.now();

@@ -96,6 +96,17 @@ Two screens, mobile-first, no scrolling, `touch-action: none`.
 
 Player 1: WASD + Left Shift (dash), player 2: arrow keys + Enter. SPACE starts a round in the lobby (all bots without phones; keyboard players take over bots 1 and 2). This must always work: it lets everyone develop and test the game without phones.
 
+### 2.12 Admin panel (staff phone)
+
+`/admin.html` on a staff phone, protected by the server's **`ADMIN_PIN`** (env variable; without it the server prints a random 6-digit PIN at startup). The room code may be left empty when only one booth is open. From the panel the staff can:
+
+- see the booth screen (lobby / round running / result / scoreboard) and the connected phones, and **remove** a player (the phone shows "removed by the booth staff" and doesn't reconnect);
+- **Start round** (lobby) and **Back to lobby** (stops a running round);
+- change **round length** (30–180 s), **bots per team** (Off / at least 1–3), **hallucinations** (Off / Few / Normal / Chaos), the **secret ending**, **music** and **effects** volume;
+- **reset today's scoreboard**.
+
+Settings live in `host/game/settings.ts` (defaults from `config.ts`, ranges in `ADMIN`), are stored in the booth screen's `localStorage` and apply from the next round (volumes and lobby bots right away).
+
 ## 3. Architecture
 
 ```
@@ -129,16 +140,17 @@ Player 1: WASD + Left Shift (dash), player 2: arrow keys + Enter. SPACE starts a
 │   ├── build.gradle.kts
 │   └── src/main/
 │       ├── kotlin/com/hackathon/
-│       │   ├── Application.kt    # entry point, PORT / PUBLIC_URL, /api/config, static files
+│       │   ├── Application.kt    # entry point, PORT / PUBLIC_URL / ADMIN_PIN, /api/config, static files
 │       │   ├── Rooms.kt          # room codes, host + up to 6 players, team switch
 │       │   ├── Messages.kt       # JSON helpers, protocol mirror
-│       │   └── Sockets.kt        # /ws/host and /ws/player endpoints
+│       │   └── Sockets.kt        # /ws/host, /ws/player and /ws/admin endpoints
 │       └── resources/static/     # Vite build output (generated, git-ignored)
 └── web/
     ├── package.json
-    ├── vite.config.ts            # two pages, /ws + /api proxy to :8080, build into server static
+    ├── vite.config.ts            # three pages, /ws + /api proxy to :8080, build into server static
     ├── host.html                 # booth screen
     ├── play.html                 # phone controller          (ROLE A)
+    ├── admin.html                # admin panel for the staff (ROLE A)
     └── src/
         ├── shared/
         │   ├── protocol.ts       # message types, mirror of Messages.kt (ROLE A owns, all review)
@@ -146,11 +158,15 @@ Player 1: WASD + Left Shift (dash), player 2: arrow keys + Enter. SPACE starts a
         │   └── characters.ts     # AI characters (shuffled per lobby), teams by slot
         ├── controller/
         │   └── main.ts           # join screen, joystick, READY / DASH, switch team, vibration (ROLE A)
+        ├── admin/
+        │   └── main.ts           # admin panel: PIN login, settings, actions, players (ROLE A)
         └── host/
             ├── main.ts           # starts network + Phaser   (ROLE B)
             ├── net.ts            # host socket, players, inputs, public URL, send helpers (ROLE A)
+            ├── admin.ts          # applies admin settings / actions, sends admin_state (ROLE A)
             ├── game/             # ROLE B: core gameplay
             │   ├── config.ts     # ALL tunable numbers (Air Arena: the SINGULARITY object)
+            │   ├── settings.ts   # runtime settings from the admin panel (localStorage)
             │   ├── events.ts     # typed game event bus (see section 7)
             │   ├── types.ts      # shared game types, scene keys
             │   ├── input.ts      # keyboard / phone controls
@@ -203,10 +219,18 @@ All messages are JSON objects with a `type` field. `web/src/shared/protocol.ts` 
 | host → server | `end` | `scores` (`{"1": 34}` committed), `awards` (`{"1": "Merge Master"}`) | Round ends |
 | server → phone | `game_state` | `phase` (`lobby` / `playing` / `result`), `score?`, `award?` | Phase changes: on join (`lobby`), `start` → `playing`, `end` → `result` with that player's score and award, `lobby` → `lobby` |
 | server → phone | `player_state` / `player_event` | same as above, without `player` | Forwarded to that player's phone only |
+| server → phone | `kicked` | — | An admin removed the player (the server then closes the socket) |
+| admin → server | `admin_auth` | `room` (may be empty: the only open room), `pin` | Admin panel logs in (`ADMIN_PIN`; 5 wrong PINs close the socket) |
+| server → admin | `admin_ok` / `admin_denied` | `room` / `reason` (`pin` / `room`) | Login result |
+| admin → server → host | `admin_settings` | `settings` (partial `AdminSettings`, unchecked by the server) | Admin changes a setting |
+| admin → server → host | `admin_action` | `action` (`start` / `lobby` / `reset_board`) | Admin button |
+| admin → server | `admin_kick` | `player` | Server sends `kicked` and closes that phone's socket |
+| server → host | `admin_joined` | — | An admin logged in: host answers with `admin_state` |
+| host → server → admin | `admin_state` | `state` (`settings`, `screen`, `players`, `bots`) | On login and whenever it changes |
 
 Phone `action: true` while in the lobby toggles **READY** (press again to unready; the host decides): the round starts with a 3 s countdown once every phone is ready, and a new join cancels the countdown. A successful `switch_team` is answered with a new `joined` (new slot and color) + `game_state`, and the host gets `player_left` (old slot) then `player_joined` (new slot). `player_state.max` is unused by Air Arena (no carry limit).
 
-Plain HTTP besides the sockets: `GET /api/config` → `{"publicUrl": string | null}` (the `PUBLIC_URL` env variable; the booth puts it in the QR code).
+Sockets: `/ws/host`, `/ws/player`, `/ws/admin`. Plain HTTP besides the sockets: `GET /api/config` → `{"publicUrl": string | null}` (the `PUBLIC_URL` env variable; the booth puts it in the QR code).
 
 ## 7. Game event bus (host)
 
@@ -236,7 +260,7 @@ Three people. Each role owns separate files (see section 5) so we rarely edit th
 
 ### Role A – Server, network and phone controller
 
-Owns: `server/`, `shared/protocol.ts`, `shared/socket.ts`, `host/net.ts`, `play.html`, `controller/main.ts`.
+Owns: `server/`, `shared/protocol.ts`, `shared/socket.ts`, `host/net.ts`, `play.html`, `controller/main.ts`, `admin.html`, `admin/main.ts`, `host/admin.ts`.
 
 1. Ktor rooms, `/ws/host`, `/ws/player`, input relay, `player_state` / `player_event` forwarding, `game_state` broadcast.
 2. Phone join screen and errors, joystick, READY / DASH button with cooldown, switch team, vibration, status texts.
@@ -285,6 +309,9 @@ npm run build                    # type-check + build into server/src/main/resou
 
 # Players on other networks: give the server a public HTTPS address (tunnel or cloud, see README)
 PUBLIC_URL=https://<public-host> ./gradlew :server:run   # the QR code then links to PUBLIC_URL
+
+# Admin panel on a staff phone: http://<server>/admin.html with this PIN (random one in the log if unset)
+ADMIN_PIN=482913 ./gradlew :server:run
 ```
 
 Same Wi-Fi (default, for testing and simulations): open the booth screen via the laptop's **LAN IP** (find it with `ip addr` or `hostname -I`), not `localhost`: without `PUBLIC_URL` the QR code uses `location.host`. A phone hotspot is the backup.

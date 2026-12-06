@@ -297,6 +297,8 @@ export class ArenaScene extends Phaser.Scene {
     agent.stunFor(S.fields.stun * (agent.passive?.stun ?? 1));
     agent.pvp.falls += 1;
     bus.emit('fieldStun', { agentId: agent.id });
+    // Secret ending: hallucinate often enough and the developer gives up.
+    if (agent.pvp.falls >= S.secretWin.falls) this.endRound(agent);
   }
 
   private recover(agent: Agent): void {
@@ -339,7 +341,7 @@ export class ArenaScene extends Phaser.Scene {
     bus.emit('agentState', { agentId: agent.id, carried: agent.carried, max: AGENT.contextLimit, dashReady: agent.dashReady });
   }
 
-  private endRound(): void {
+  private endRound(secret?: Agent): void {
     if (this.phase === 'over') return;
     this.phase = 'over';
     for (const [id, amount] of this.depositing) if (amount > 0) bus.emit('committed', { agentId: id, amount });
@@ -356,7 +358,9 @@ export class ArenaScene extends Phaser.Scene {
       agents,
       progress: 0,
       target: 0,
-      teams: { scores: [a, b], winner: a === b ? null : a > b ? 0 : 1 },
+      teams: secret
+        ? { scores: [a, b], winner: secret.team, secret: { agentId: secret.id, name: secret.name, falls: secret.pvp.falls } }
+        : { scores: [a, b], winner: a === b ? null : a > b ? 0 : 1 },
       awards: arenaAwards(agents),
     };
     bus.emit('roundEnd', result);

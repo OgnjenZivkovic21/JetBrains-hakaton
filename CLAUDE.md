@@ -293,7 +293,7 @@ Phone `action: true` while in the lobby means "start the round" (the host decide
 | `dashHit` | `attacker`, `victim`, `hp`, `spilled` — Singularity mode |
 | `fieldStun` | `agentId` — Singularity mode |
 
-On `exp/singularity`, `roundEnd` also carries `teams` (scores, winner) and `awards`, and `timer` is reused for the 60 s fight.
+On `exp/singularity`, `roundEnd` also carries `teams` (scores, winner, `secret?` = the agent that hallucinated 10 times: secret "Developer defeated" ending) and `awards`, and `timer` is reused for the 60 s fight.
 
 ## 8. Team roles
 

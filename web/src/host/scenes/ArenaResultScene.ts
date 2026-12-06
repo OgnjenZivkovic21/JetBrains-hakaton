@@ -29,20 +29,41 @@ export class ArenaResultScene extends Phaser.Scene {
     this.leaving = false;
     const teams = data.teams ?? { scores: [0, 0] as [number, number], winner: null };
 
-    this.add.text(640, 40, 'SINGULARITY · ROUND OVER', { fontFamily: FONT, fontSize: '20px', color: COLORS.muted }).setOrigin(0.5);
+    const secret = teams.secret;
+    this.add
+      .text(640, 40, secret ? 'SECRET ENDING UNLOCKED' : 'AIR ARENA · ROUND OVER', {
+        fontFamily: FONT,
+        fontSize: '20px',
+        color: secret ? '#ff8bea' : COLORS.muted,
+      })
+      .setOrigin(0.5);
     const winner = teams.winner;
     const ides = currentMatchup();
+    const titleText = secret ? 'DEVELOPER DEFEATED' : winner === null ? 'MERGE CONFLICT: DRAW' : `${ides[winner].team.toUpperCase()} WINS!`;
     const title = this.add
-      .text(640, 104, winner === null ? 'MERGE CONFLICT: DRAW' : `${ides[winner].team.toUpperCase()} WINS!`, {
+      .text(640, 104, titleText, {
         fontFamily: FONT,
         fontSize: '60px',
         fontStyle: 'bold',
-        color: winner === null ? '#FCF84A' : TEAMS[winner].color,
+        color: secret ? '#ffffff' : winner === null ? '#FCF84A' : TEAMS[winner].color,
       })
       .setOrigin(0.5)
       .setScale(0.5)
       .setAlpha(0);
     this.tweens.add({ targets: title, scale: 1, alpha: 1, duration: 500, ease: 'Back.Out' });
+    if (secret) {
+      // Glitch title, like the hallucination fields: RGB split that jumps now and then.
+      title.setShadow(-4, 0, '#ff2bd6', 0, false, true);
+      this.time.addEvent({
+        delay: 90,
+        loop: true,
+        callback: () => {
+          const burst = Math.random() < 0.25;
+          title.setShadow(burst ? -9 : -4, 0, Math.random() < 0.5 ? '#ff2bd6' : '#2bf0ff', 0, false, true);
+          title.setX(640 + (burst ? Phaser.Math.Between(-6, 6) : 0));
+        },
+      });
+    }
     sfx.result(true);
 
     // Score line: [logo] INTELLIJ PROJECT 12 : 9 CLION PROJECT [logo]
@@ -62,14 +83,21 @@ export class ArenaResultScene extends Phaser.Scene {
     this.add.text(640, 190, ':', { fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: COLORS.text }).setOrigin(0.5);
     score(670, 1, 0);
     this.add
-      .text(640, 240, '1 committed token = 1 point', {
-        fontFamily: FONT,
-        fontSize: '15px',
-        color: COLORS.muted,
-      })
+      .text(
+        640,
+        240,
+        secret && winner !== null
+          ? `${secret.name} hallucinated ${secret.falls} times and broke the developer. ${ides[winner].team} wins.`
+          : '1 committed token = 1 point',
+        {
+          fontFamily: FONT,
+          fontSize: secret ? '18px' : '15px',
+          color: secret ? '#ff8bea' : COLORS.muted,
+        },
+      )
       .setOrigin(0.5);
 
-    if (winner !== null && saveArenaRound(ides[winner].team, teams.scores[winner])) {
+    if (winner !== null && !secret && saveArenaRound(playerNames(data.agents.filter((a) => a.pvp?.team === winner).map((a) => a.name)), teams.scores[winner])) {
       const best = this.add
         .text(640, 560, "New best round of the day!", { fontFamily: FONT, fontSize: '20px', fontStyle: 'bold', color: '#FCF84A' })
         .setOrigin(0.5);
@@ -148,4 +176,11 @@ export class ArenaResultScene extends Phaser.Scene {
       .text(640, 600, `${speaker.name}: “${line}”`, { fontFamily: FONT, fontSize: '22px', fontStyle: 'italic', color: speaker.color })
       .setOrigin(0.5);
   }
+}
+
+/** "Ana", "Ana & Marko", "Ana, Marko & Luka"; null when nobody is listed. */
+function playerNames(names: string[]): string | null {
+  if (names.length === 0) return null;
+  if (names.length === 1) return names[0];
+  return `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`;
 }

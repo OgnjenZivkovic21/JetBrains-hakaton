@@ -1,8 +1,9 @@
-/* Singularity mode: best round of the day (winning team and its score), in localStorage on the host. */
-const KEY = 'context-rush.singularity.best';
+/* Singularity mode: best round of the day (winning players and their score), in localStorage on the host. */
+// v2: stores player names instead of the project name, so older entries are ignored.
+const KEY = 'context-rush.singularity.best.v2';
 
 export interface ArenaBest {
-  /** Winning team name, e.g. "PyCharm Project". */
+  /** Names of the winning team's players, e.g. "Ana & Marko". */
   name: string;
   score: number;
   at: number;
@@ -22,7 +23,7 @@ export function loadArenaBest(): ArenaBest | null {
   }
 }
 
-/** Records a round won by team `name` with `score` points; returns true if it is the new best of the day. */
+/** Records a round won by the players `name` with `score` points; returns true if it is the new best of the day. */
 export function saveArenaRound(name: string | null, score: number): boolean {
   if (name === null || score <= 0) return false;
   const best = loadArenaBest();

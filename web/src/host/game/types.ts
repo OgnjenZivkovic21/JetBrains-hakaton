@@ -84,7 +84,12 @@ export interface RoundEndPayload {
   progress: number;
   target: number;
   /** Singularity mode: team scores and the winner (null = draw). */
-  teams?: { scores: [number, number]; winner: 0 | 1 | null };
+  teams?: {
+    scores: [number, number];
+    winner: 0 | 1 | null;
+    /** Secret ending: this agent hallucinated SINGULARITY.secretWin.falls times and won it for its team. */
+    secret?: { agentId: AgentId; name: string; falls: number };
+  };
   /** Award per agent; when set, net.ts sends these instead of assignAwards(). */
   awards?: Record<AgentId, string>;
 }

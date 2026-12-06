@@ -88,7 +88,7 @@ export const DASH = {
   /** Singularity tuning: distance = speed * multiplier * duration = 476 * 2.25 * 0.13 ≈ 140 px. */
   speedMultiplier: 2.25,
   duration: 0.13,
-  cooldown: 1.3,
+  cooldown: 1,
 } as const;
 
 /**
@@ -350,11 +350,34 @@ export const SINGULARITY = {
     radius: 120,
     drainRate: 7,
     /**
-     * The zone moves every `every` of the round (0.25 of 60 s = at 15, 30 and 45 s) to a random spot
-     * the camera currently shows (`margin` px inside the view, at least `minDist` px from where it was).
-     * `warn` s before, its next place is shown.
+     * When its task is done the zone moves to a random spot the camera currently shows (`margin` px
+     * inside the view, at least `minDist` px from where it was); its next place is shown `warn` s before.
      */
-    move: { every: 0.25, warn: 2.5, margin: 40, minDist: 360 },
+    move: { warn: 1.5, margin: 40, minDist: 360 },
+    /**
+     * Each zone is a task that needs `min`..`max` committed tokens (anyone's, both teams count).
+     * When it is done the zone moves (see `move`) and gets a new task.
+     */
+    task: {
+      min: 18,
+      max: 30,
+      names: [
+        'Fix login bug',
+        'Add dark mode',
+        'Write unit tests',
+        'Refactor auth',
+        'Ship search',
+        'Update deps',
+        'Fix CI pipeline',
+        'Add AI button',
+        'Speed up queries',
+        'Patch memory leak',
+        'Export to PDF',
+        'Onboarding flow',
+        'Kill flaky test',
+        'Ship v2 API',
+      ],
+    },
     /** Much less slippery inside the zone (higher = more grip). */
     slide: 14,
     /** Committed tokens fly to the team score as orbs: flight time (s), random extra, stagger per orb, arc height. */
@@ -465,13 +488,17 @@ export const SINGULARITY = {
   /** Arena tokens: drawn as "AI" chips of this core radius (px), tinted cyan (floor) / orange (dropped). */
   tokenLook: { radius: 12 },
   /**
-   * Bots (lobby: click an empty slot or press B / N). Utility AI in game/Bot.ts; weights compare
+   * Bots: the lobby fills empty slots with them so the teams are always even. Utility AI in game/Bot.ts; weights compare
    * "points worth" of collecting, committing, attacking and contesting the zone.
    */
   bots: {
+    /** Lobby fills empty slots with bots up to this many agents per team (3 = always 3v3). */
+    teamSize: 3,
     names: ['bot_byte', 'bot_null', 'bot_cache', 'bot_sudo', 'bot_regex', 'bot_lint'],
+    /** Bots move at this share of full speed (a bit easier than a player at full stick). */
+    inputScale: 0.9,
     /** Re-plan this often (s), with a little jitter. */
-    thinkEvery: 0.12,
+    thinkEvery: 0.2,
     /** A plan is kept unless another one scores this many times better. */
     stickiness: 1.25,
     collectWeight: 1.6,
@@ -482,18 +509,18 @@ export const SINGULARITY = {
     commitAt: 18,
     /** Extra seconds kept in hand to reach the zone and commit before the end. */
     safety: 1.5,
-    attackWeight: 1.2,
+    attackWeight: 0.9,
     contestWeight: 0.5,
     /** Contesting is worth this many times more while a merge conflict blocks our own commits. */
     conflictBoost: 3,
     /** Plans an attack only if its dash is ready within this many seconds. */
     dashSoon: 0.3,
     /** Fraction of the dash reach used to decide to dash at a target. */
-    dashRangeUse: 0.9,
+    dashRangeUse: 0.75,
     /** Aims where a target will be in this many seconds. */
-    leadTime: 0.18,
+    leadTime: 0.08,
     /** Steers against its own slide (seconds of velocity). */
-    slideLead: 0.25,
+    slideLead: 0.15,
     hazardMargin: 18,
     hazardPush: 2,
     detour: 1.2,

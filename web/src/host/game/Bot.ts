@@ -69,7 +69,7 @@ export class BotBrain {
     }
 
     const dir = this.steer(world);
-    return { dx: dir.x, dy: dir.y, actionPressed: this.wantsDash(world, dir) };
+    return { dx: dir.x * B.inputScale, dy: dir.y * B.inputScale, actionPressed: this.wantsDash(world, dir) };
   }
 
   // ---------- deciding ----------

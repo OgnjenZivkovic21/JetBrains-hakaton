@@ -20,7 +20,7 @@ import { orbTexture } from '../ui/orb';
 import { bus } from '../game/events';
 import { CommitPad } from '../game/CommitPad';
 import { HallucinationFields } from '../game/HallucinationFields';
-import { Controls } from '../game/input';
+import { Controls, KEYMAPS } from '../game/input';
 import { Tokens } from '../game/Tokens';
 import { SCENES, type AgentId, type AgentInfo, type GameStartData, type RoundEndPayload } from '../game/types';
 import { net } from '../net';
@@ -59,9 +59,10 @@ export class ArenaScene extends Phaser.Scene {
   private readonly lastState = new Map<AgentId, string>();
   /** Tokens committed in the current visit to the zone, reported as one `committed` event. */
   private readonly depositing = new Map<AgentId, number>();
-  /** Next commit zone move (index of the move, 1-based), and whether it has been announced. */
-  private moveIndex = 1;
-  private moveAnnounced = false;
+  /** Commit zone task: name, tokens committed into it, tokens needed. */
+  private task = { name: '', done: 0, need: 1 };
+  /** Task done: the zone moves at this round time (elapsed s), or null. */
+  private moveAt: number | null = null;
   private nextSpot = { x: 0, y: 0 };
   /** Commit zone entry of the hallucination fields' keep-away list (moves with the zone). */
   private padAvoid = { x: 0, y: 0, dist: 0 };
@@ -80,8 +81,7 @@ export class ArenaScene extends Phaser.Scene {
     this.lastState.clear();
     this.depositing.clear();
     this.bots.clear();
-    this.moveIndex = 1;
-    this.moveAnnounced = false;
+    this.moveAt = null;
     this.phase = 'kickoff';
     this.clock = 0;
     this.elapsed = 0;
@@ -124,6 +124,8 @@ export class ArenaScene extends Phaser.Scene {
     this.tokens.extraReach = S.agent.pickupReach;
     this.tokens.chipRadius = S.tokenLook.radius;
     this.tokens.floorCount = S.world.tokens;
+    this.task = { name: '', done: 0, need: 1 };
+    this.newTask();
     // Knocked-out tokens are free for everyone, the owner included.
     this.tokens.ownerLock = 0;
     for (const info of data.agents) this.addAgent(info);
@@ -137,6 +139,18 @@ export class ArenaScene extends Phaser.Scene {
     );
     new Banter(this, (id) => this.agentById(id), () => this.agents);
 
+    if (data.keyboard) {
+      // All-bot round (no phones): WASD / Shift takes over bot 1, arrows / Enter bot 2.
+      const takeOver = (e: KeyboardEvent): void => {
+        for (const id of [1, 2]) {
+          const keys = Object.values(KEYMAPS[id]);
+          if (!keys.includes(e.code) || !this.bots.has(id)) continue;
+          this.bots.delete(id);
+          this.agentById(id)?.flash(0xffffff, 0.4);
+        }
+      };
+      this.input.keyboard?.on('keydown', takeOver);
+    }
     if (!data.keyboard) {
       const off = net.on('playerJoined', (p) => {
         if (this.phase === 'over') return;
@@ -376,6 +390,7 @@ export class ArenaScene extends Phaser.Scene {
       agent.flash(0x21d789, S.ball.flash.commit);
       agent.pvp.committed += amount;
       this.scores[agent.team] += amount;
+      this.progressTask(amount);
       bus.emit('teamScore', { scores: [this.scores[0], this.scores[1]], team: agent.team, points: amount, agentId: agent.id });
     }
     // Agents that stopped depositing this frame report the whole visit once (banter, phone buzz, feed).
@@ -390,20 +405,35 @@ export class ArenaScene extends Phaser.Scene {
 
   // ---------- commit zone moves ----------
 
-  /** Every `move.every` of the round the zone moves to another midline spot, announced `move.warn` s before. */
+  /** A new random task for the zone (not the same name twice in a row). */
+  private newTask(): void {
+    const T = S.pad.task;
+    const names = T.names.filter((n) => n !== this.task.name);
+    this.task = {
+      name: names[Math.floor(Math.random() * names.length)],
+      done: 0,
+      need: Phaser.Math.Between(T.min, T.max),
+    };
+    this.pad.setTask(this.task.name, 0, this.task.need);
+    bus.emit('commitTask', { name: this.task.name, need: this.task.need, done: false });
+  }
+
+  /** Committed tokens (any team) count toward the task; when it is done the zone's next spot is announced. */
+  private progressTask(amount: number): void {
+    if (this.moveAt !== null) return;
+    this.task.done += amount;
+    this.pad.setTask(this.task.name, this.task.done, this.task.need);
+    if (this.task.done < this.task.need) return;
+    this.moveAt = this.elapsed + S.pad.move.warn;
+    this.nextSpot = this.pickPadSpot();
+    this.pad.announce(this.nextSpot.x, this.nextSpot.y);
+    bus.emit('commitTask', { name: this.task.name, need: this.task.need, done: true });
+  }
+
+  /** Task done: after the announcement the zone moves and gets a new task. */
   private updatePadMove(): void {
-    const M = S.pad.move;
-    const at = M.every * this.moveIndex * S.round;
-    if (M.every <= 0 || at >= S.round) return;
-    if (!this.moveAnnounced && this.elapsed >= at - M.warn) {
-      this.moveAnnounced = true;
-      this.nextSpot = this.pickPadSpot();
-      this.pad.announce(this.nextSpot.x, this.nextSpot.y);
-      bus.emit('codeReview', {});
-    }
-    if (this.moveAnnounced && this.elapsed >= at) {
-      this.moveAnnounced = false;
-      this.moveIndex++;
+    if (this.moveAt !== null && this.elapsed >= this.moveAt) {
+      this.moveAt = null;
       const { x, y } = this.nextSpot;
       this.pad.moveTo(x, y);
       this.field.setPad(this.pad);
@@ -413,6 +443,7 @@ export class ArenaScene extends Phaser.Scene {
       this.tokens.evict(this.agents);
       if (SpeechBubble.tuning) SpeechBubble.tuning = { ...SpeechBubble.tuning, avoid: { x, y, r: this.pad.radius + S.bubbles.avoidMargin } };
       this.cameras.main.shake(180, 0.004);
+      this.newTask();
     }
   }
 

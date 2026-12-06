@@ -5,7 +5,7 @@
  */
 import Phaser from 'phaser';
 import QRCode from 'qrcode';
-import { AVATARS, COLORS, PASSIVES, SINGULARITY, UI } from '../game/config';
+import { COLORS, PASSIVES, SINGULARITY, UI } from '../game/config';
 import { SCENES, type AgentInfo, type GameStartData } from '../game/types';
 import { net } from '../net';
 import { loadArenaBest } from '../ui/arenaBest';
@@ -140,18 +140,22 @@ export class LobbyScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     const offs = [
-      net.on('status', () => this.refresh()),
+      net.on('status', () => {
+        this.fillBots();
+        this.refresh();
+      }),
       net.on('room', () => this.refresh()),
-      net.on('playerJoined', (p) => {
+      net.on('playerJoined', () => {
         sfx.join();
-        // The phone took a bot's slot: the bot moves to another free slot (same team if possible).
-        if (botSlots.delete(p.id)) this.addBot(teamFor(p.id));
+        // The phone takes a bot's slot (joining, or switching team: it swaps places with a bot).
+        this.fillBots();
         // A new agent is not ready yet: any running countdown stops until everyone is ready again.
         this.checkReady();
         this.refresh();
       }),
       net.on('playerLeft', (p) => {
         this.ready.delete(p.id);
+        this.fillBots();
         this.checkReady();
         this.refresh();
       }),
@@ -160,16 +164,8 @@ export class LobbyScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => offs.forEach((off) => off()));
 
     this.input.keyboard?.on('keydown-SPACE', () => this.requestStart());
-    this.input.keyboard?.on('keydown-B', () => this.addBot());
-    this.input.keyboard?.on('keydown-N', () => this.removeBot());
     this.drawScoreboardButton();
-    // Bots whose slot is now a phone's move elsewhere.
-    for (const slot of [...botSlots]) {
-      if (!this.canBot(slot)) {
-        botSlots.delete(slot);
-        this.addBot(teamFor(slot));
-      }
-    }
+    this.fillBots();
 
     this.refresh();
   }
@@ -222,46 +218,24 @@ export class LobbyScene extends Phaser.Scene {
     return net.status === 'online' || slot > 2;
   }
 
-  /** B: adds a bot to the smaller team (or the given one), in its first free slot. */
-  private addBot(team?: 0 | 1): void {
-    if (this.starting) return;
-    const size = (t: number): number => {
-      let n = 0;
-      for (let s = 1; s <= MAX_PLAYERS; s++) if (teamFor(s) === t && (botSlots.has(s) || !this.canBot(s))) n++;
-      return n;
-    };
-    const order: number[] = team !== undefined ? [team, 1 - team] : size(0) <= size(1) ? [0, 1] : [1, 0];
-    for (const t of order) {
-      for (let slot = 1; slot <= MAX_PLAYERS; slot++) {
-        if (teamFor(slot) !== t || botSlots.has(slot) || !this.canBot(slot)) continue;
-        botSlots.add(slot);
-        sfx.spawn();
-        this.checkReady();
-        this.refresh();
-        return;
+  /**
+   * Bots fill the empty slots so both teams always have the same size: each team gets
+   * max(bots.teamSize, biggest human team) agents. A phone that joins (or switches team) takes a
+   * bot's slot; a slot a player leaves is filled by a bot again.
+   */
+  private fillBots(): void {
+    botSlots.clear();
+    const humans = [0, 0];
+    for (let s = 1; s <= MAX_PLAYERS; s++) if (!this.canBot(s)) humans[teamFor(s)]++;
+    const size = Math.min(MAX_PLAYERS / 2, Math.max(SINGULARITY.bots.teamSize, humans[0], humans[1]));
+    for (const t of [0, 1]) {
+      let count = humans[t];
+      for (let s = 1; s <= MAX_PLAYERS && count < size; s++) {
+        if (teamFor(s) !== t || !this.canBot(s)) continue;
+        botSlots.add(s);
+        count++;
       }
     }
-  }
-
-  /** N: removes the last bot. */
-  private removeBot(): void {
-    if (this.starting || botSlots.size === 0) return;
-    botSlots.delete(Math.max(...botSlots));
-    sfx.descoped();
-    this.checkReady();
-    this.refresh();
-  }
-
-  /** Click on an empty slot adds a bot there; click on a bot removes it. */
-  private toggleBot(slot: number): void {
-    if (this.starting) return;
-    if (botSlots.delete(slot)) sfx.descoped();
-    else if (this.canBot(slot)) {
-      botSlots.add(slot);
-      sfx.spawn();
-    } else return;
-    this.checkReady();
-    this.refresh();
   }
 
   /** Starts the countdown when 2+ agents are all ready; stops it as soon as that is no longer true. */
@@ -506,10 +480,10 @@ export class LobbyScene extends Phaser.Scene {
           player
             ? `${character} · ${this.ready.has(slot) ? '✓ READY' : 'press READY'}`
             : bot
-              ? `${character} · BOT (click to remove)`
+              ? `${character} · BOT`
               : offline && slot <= 2
                 ? `${character} · keyboard player`
-                : `${character} · click to add a bot`,
+                : character,
           {
             fontFamily: SANS,
             fontSize: '15px',
@@ -519,13 +493,6 @@ export class LobbyScene extends Phaser.Scene {
         )
         .setOrigin(origin, 0.5);
       if (!player && !bot) this.emptyPulse.push(name);
-      if (!player) {
-        const zone = this.add
-          .zone(x + L.card.width / 2, cy, L.card.width, L.card.height)
-          .setInteractive({ useHandCursor: true })
-          .on('pointerdown', () => this.toggleBot(slot));
-        parts.push(zone);
-      }
       // A slot that was just taken pops in: drops from above with a bounce and a white flash.
       // (A redraw during the pop continues it from where it was.)
       const age = player ? this.time.now - (this.joinedAt.get(slot) ?? -Infinity) : Infinity;
@@ -692,7 +659,7 @@ export class LobbyScene extends Phaser.Scene {
     if (net.status === 'online') parts.push(`${net.players().length + botSlots.size}/${MAX_PLAYERS} agents`);
     else if (net.status === 'connecting') parts.push('Connecting…');
     else parts.push('No server: keyboard 1v1');
-    parts.push(botSlots.size > 0 ? `${botSlots.size} bot${botSlots.size === 1 ? '' : 's'} · B / N add / remove` : 'B adds a bot');
+    if (botSlots.size > 0) parts.push(`${botSlots.size} bot${botSlots.size === 1 ? '' : 's'} keep the teams even`);
     parts.push(sfx.isMuted ? 'sound off (M)' : 'M mutes sound');
     this.statusText.setText(parts.join('  ·  ')).setColor(local ? COLORS.danger : COLORS.muted);
   }
@@ -709,13 +676,15 @@ export class LobbyScene extends Phaser.Scene {
             keyboard: false,
             agents: phones.map<AgentInfo>((p) => ({ id: p.id, name: p.name, color: p.color })),
           }
-        : {
-            keyboard: true,
-            agents: [
-              { id: 1, name: AVATARS.keyboardNames[0], color: COLORS.slots[0] },
-              { id: 2, name: AVATARS.keyboardNames[1], color: COLORS.slots[1] },
-            ],
-          };
+        : // No phones: SPACE starts an all-bot round; keyboard players take over bot 1 / bot 2
+          // in the arena as soon as they press their keys (ArenaScene).
+          { keyboard: true, agents: [] };
+    if (phones.length === 0) {
+      const all: AgentInfo[] = [];
+      for (let s = 1; s <= MAX_PLAYERS; s++) all.push({ id: s, name: SINGULARITY.bots.names[s - 1], color: COLORS.slots[s - 1], bot: true });
+      this.scene.start(SCENES.arena, { keyboard: true, agents: all });
+      return;
+    }
     // Bots fill their slots; one whose slot a keyboard player uses moves to a free slot of its team.
     const taken = new Set(humans.agents.map((a) => a.id));
     const bots: AgentInfo[] = [];

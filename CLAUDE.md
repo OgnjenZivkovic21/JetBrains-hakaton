@@ -294,6 +294,7 @@ Phone `action: true` while in the lobby means "start the round" (the host decide
 | `mergeConflict` | `active` — Singularity mode |
 | `dashHit` | `attacker`, `victim`, `hp`, `spilled` — Singularity mode |
 | `fieldStun` | `agentId` — Singularity mode |
+| `commitTask` | `name`, `need`, `done` — Singularity mode: commit zone task started (`done: false`) or completed (`done: true`, the zone moves) |
 
 On `exp/singularity`, `roundEnd` also carries `teams` (scores, winner, `secret?` = the agent that hallucinated 10 times: secret "Developer defeated" ending) and `awards`, and `timer` is reused for the 60 s fight.
 

@@ -20,7 +20,7 @@ interface KeyMap {
 }
 
 /** Keyboard agent 1: WASD + Left Shift; agent 2: arrows + Enter. Uses KeyboardEvent.code. */
-const KEYMAPS: Record<number, KeyMap> = {
+export const KEYMAPS: Record<number, KeyMap> = {
   1: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', action: 'ShiftLeft' },
   2: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', action: 'Enter' },
 };

@@ -40,6 +40,8 @@ export interface GameEvents {
   mergeConflict: { active: boolean };
   /** An agent walked (or was pushed) into a hallucination field and is stunned. */
   fieldStun: { agentId: AgentId };
+  /** Commit zone task: a new one started (done false) or it was completed (done true; the zone moves). */
+  commitTask: { name: string; need: number; done: boolean };
 }
 
 export type GameEventName = keyof GameEvents;

@@ -31,6 +31,8 @@ export class CommitPad {
   readonly radius: number = P.radius;
   /** Where the zone moves next (shown as a dashed ghost while the move is announced), or null. */
   private next: { x: number; y: number } | null = null;
+  /** Current task: name and committed / needed tokens (progress arc on the rim). */
+  private task = { name: '', done: 0, need: 1 };
   conflict = false;
   private readonly gfx: Phaser.GameObjects.Graphics;
   private readonly label: Phaser.GameObjects.Text;
@@ -57,7 +59,7 @@ export class CommitPad {
       .setShadow(0, 0, '#21d789', 14, false, true)
       .setDepth(2);
     this.sub = scene.add
-      .text(this.x, this.y + 26, 'origin/main', { fontFamily: MONO, fontSize: '13px', color: '#8ff0c4' })
+      .text(this.x, this.y + 34, '', { fontFamily: MONO, fontSize: '20px', fontStyle: 'bold', color: '#8ff0c4', align: 'center' })
       .setOrigin(0.5)
       .setDepth(2);
     this.conflictMarks = [
@@ -65,6 +67,11 @@ export class CommitPad {
       scene.add.text(this.x, this.y + 58, '>>>>>>> theirs', { fontFamily: MONO, fontSize: '14px', color: '#ff9b9b' }),
     ];
     for (const m of this.conflictMarks) m.setOrigin(0.5).setDepth(2).setVisible(false);
+  }
+
+  /** Shows the zone's task and its progress. */
+  setTask(name: string, done: number, need: number): void {
+    this.task = { name, done: Math.min(done, need), need: Math.max(1, need) };
   }
 
   /** Announces the next spot: a dashed ghost circle there, the zone blinks "moving". */
@@ -78,7 +85,7 @@ export class CommitPad {
     this.x = x;
     this.y = y;
     this.label.setPosition(x, y - 6);
-    this.sub.setPosition(x, y + 26);
+    this.sub.setPosition(x, y + 34);
     this.conflictMarks[0].setPosition(x, y - 58);
     this.conflictMarks[1].setPosition(x, y + 58);
     for (const h of this.hashes) h.text.destroy();
@@ -206,6 +213,15 @@ export class CommitPad {
     g.lineStyle(1, accent, 0.35);
     g.strokeCircle(this.x, this.y, R + 9);
 
+    // Task progress: a bright arc on the rim, filling clockwise from the top.
+    const share = this.task.done / this.task.need;
+    if (share > 0) {
+      g.lineStyle(7, this.next ? 0xffffff : GREEN, 0.95);
+      g.beginPath();
+      g.arc(this.x, this.y, R + 4, -Math.PI / 2, -Math.PI / 2 + share * Math.PI * 2);
+      g.strokePath();
+    }
+
     // Git graph: a few commit nodes slowly travelling along an inner ring.
     const graph = R * 0.86;
     g.lineStyle(1.5, main, 0.3);
@@ -257,7 +273,10 @@ export class CommitPad {
         .setFontSize(30)
         .setX(this.x)
         .setShadow(0, 0, Phaser.Display.Color.IntegerToColor(accent).rgba, 8, false, true);
-      this.sub.setVisible(true).setText(this.next ? 'moving…' : this.committing ? 'pushing…' : 'origin/main');
+      const t = this.task;
+      this.sub
+        .setVisible(true)
+        .setText(this.next ? `✓ ${t.name}\nmoving…` : `${t.name}\n${t.done}/${t.need}`);
       for (const m of this.conflictMarks) m.setVisible(false);
     }
   }

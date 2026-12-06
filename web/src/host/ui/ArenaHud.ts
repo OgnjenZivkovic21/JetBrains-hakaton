@@ -150,9 +150,13 @@ export class ArenaHud {
       this.push(`${this.nameOf(agentId)} is hallucinating`, '#c77dff');
     });
     onScene(scene, 'tokenPicked', () => sfx.pickup());
-    onScene(scene, 'codeReview', () => {
-      sfx.spawn();
-      this.push('Code review: the commit zone is moving!', '#21D789');
+    onScene(scene, 'commitTask', ({ name, need, done }) => {
+      if (done) {
+        sfx.spawn();
+        this.push(`✓ Shipped: ${name}! The commit zone moves`, '#21D789');
+      } else {
+        this.push(`New task: ${name} (${need} tokens)`, '#8ff0c4');
+      }
     });
   }
 

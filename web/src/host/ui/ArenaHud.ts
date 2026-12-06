@@ -97,7 +97,7 @@ export class ArenaHud {
       .setShadow(0, 0, '#ff4d4d', 18, false, true)
       .setVisible(false);
     this.conflictSub = scene.add
-      .text(ARENA.width / 2, bannerY + 34, 'Push the other team out of the zone!', {
+      .text(ARENA.width / 2, bannerY + 34, 'Push them out, or everyone gets kicked!', {
         fontFamily: FONT,
         fontSize: '18px',
         fontStyle: 'bold',

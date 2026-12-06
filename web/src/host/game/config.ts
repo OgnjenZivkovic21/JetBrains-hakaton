@@ -302,7 +302,7 @@ export const SOUND = {
 /** Team PvP: bring tokens to the commit pad, dash enemies into hallucination black holes. */
 export const SINGULARITY = {
   kickoff: 3,
-  round: 60,
+  round: 90,
   result: 15,
   hp: {
     /** A dash hits an enemy within this many px beyond touching (bigger = more forgiving hurtbox). */
@@ -358,6 +358,11 @@ export const SINGULARITY = {
      * inside the view, at least `minDist` px from where it was); its next place is shown `warn` s before.
      */
     move: { warn: 1.5, margin: 40, minDist: 360 },
+    /**
+     * A merge conflict (both teams in the zone) that lasts `after` s knocks every ball in the zone
+     * out of it at `knock` px/s, away from the center.
+     */
+    conflict: { after: 2.5, knock: 900 },
     /**
      * Each zone is a task that needs `min`..`max` committed tokens (anyone's, both teams count).
      * When it is done the zone moves (see `move`) and gets a new task.
@@ -429,12 +434,12 @@ export const SINGULARITY = {
   },
   fields: {
     firstAt: 4,
-    every: 5.4,
+    every: 4,
     max: 4,
     lifetime: 12,
     /** Fade-in time before a new field becomes active. */
     warmup: 1,
-    radius: 70,
+    radius: 77,
     stun: 1.4,
     /** A ball is caught when its center gets within radius + ballRadius * catchReach of the hole. */
     catchReach: 0.3,
@@ -506,7 +511,7 @@ export const SINGULARITY = {
     collectWeight: 1.6,
     /** Tokens within this distance of a token count as one cluster (worth more). */
     clusterRadius: 90,
-    commitWeight: 1,
+    commitWeight: 0.7,
     /** Carrying this many tokens makes committing clearly the best plan. */
     commitAt: 18,
     /** Extra seconds kept in hand to reach the zone and commit before the end. */
@@ -533,6 +538,30 @@ export const SINGULARITY = {
     /** Dashes to travel when the goal is farther than this and nobody is near (chance per frame). */
     travelDash: 380,
     travelDashChance: 0.05,
+    // ---- show over efficiency: bots that brawl and make chaos ----
+    /**
+     * Each bot gets a random style for the round: multipliers on its plan scores, and on commitAt
+     * (how many tokens it hoards before it goes to commit).
+     */
+    styles: [
+      { name: 'brawler', attack: 1.8, collect: 0.9, commit: 0.7, commitAt: 0.8 },
+      { name: 'hoarder', attack: 0.7, collect: 1.3, commit: 0.8, commitAt: 1.6 },
+      { name: 'balanced', attack: 1.1, collect: 1, commit: 0.9, commitAt: 1 },
+    ],
+    /** An attack is worth this much even on an enemy with no tokens (a hit just for the show). */
+    brawlBase: 2.2,
+    /** Attack plans keep this share of their value while the dash is still recharging. */
+    attackWait: 0.7,
+    /** Each plan score is scaled by a random 1 ± noise every think, so bots are less predictable. */
+    noise: 0.3,
+    /**
+     * While its dash recharges, an attacking bot backs off to this fraction of its dash reach and
+     * circles the target (orbit, rad/s), then charges in from range when the dash is ready.
+     */
+    standoff: 0.7,
+    orbit: 1.4,
+    /** After a dash at a target the bot pulls away for this long (s) before winding up again. */
+    retreat: 0.45,
   },
   /**
    * Broadcast camera (like football games): zooms in up to `maxZoom` when all balls are in one spot,

@@ -1,5 +1,5 @@
 /*
- * Singularity mode (experiment): team PvP. KICKOFF -> FIGHT (60 s) -> roundEnd -> ArenaResultScene.
+ * Singularity mode (experiment): team PvP. KICKOFF -> FIGHT (90 s) -> roundEnd -> ArenaResultScene.
  * Two teams collect tokens and bring them to the shared commit zone at the top center: every token
  * committed is one point for the team. Both teams in the zone at once = merge conflict, nobody commits.
  * The zone has grip; everywhere else the balls slide a lot. Dashing into an enemy costs it HP and knocks tokens out of it
@@ -49,6 +49,8 @@ export class ArenaScene extends Phaser.Scene {
   private tokens!: Tokens;
   private pad!: CommitPad;
   private conflict = false;
+  /** How long the current merge conflict has lasted (s); at pad.conflict.after everyone is ejected. */
+  private conflictTime = 0;
   private fields!: HallucinationFields;
   private phase: Phase = 'kickoff';
   private clock = 0;
@@ -237,7 +239,15 @@ export class ArenaScene extends Phaser.Scene {
     this.deposit(dt);
     if (this.pad.conflict !== this.conflict) {
       this.conflict = this.pad.conflict;
+      this.conflictTime = 0;
       bus.emit('mergeConflict', { active: this.conflict });
+    }
+    if (this.conflict) {
+      this.conflictTime += dt;
+      if (this.conflictTime >= S.pad.conflict.after) {
+        this.conflictTime = 0;
+        this.ejectFromPad();
+      }
     }
 
     this.renderAll();
@@ -435,6 +445,31 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   // ---------- commit zone moves ----------
+
+  /** A long merge conflict: everyone in the zone is knocked out of it, away from its center. */
+  private ejectFromPad(): void {
+    const v = S.pad.conflict.knock;
+    for (const agent of this.agents) {
+      if (agent.held || !this.pad.contains(agent)) continue;
+      let dx = agent.x - this.pad.x;
+      let dy = agent.y - this.pad.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 1) {
+        const a = Math.random() * Math.PI * 2;
+        dx = Math.cos(a);
+        dy = Math.sin(a);
+      } else {
+        dx /= d;
+        dy /= d;
+      }
+      agent.dashTime = 0;
+      agent.vx = agent.vy = 0;
+      agent.knock(dx * v, dy * v);
+      agent.impact(-dx, -dy, v);
+      agent.flash(0xff4d4d, S.ball.flash.hit);
+    }
+    this.cameras.main.shake(200, 0.008);
+  }
 
   /** A new random task for the zone (not the same name twice in a row). */
   private newTask(): void {

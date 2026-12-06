@@ -6,7 +6,7 @@ Project context for Claude Code. Read this whole file before every task. If some
 
 ## 1. What we are building
 
-**Air Arena** is a 60-second team PvP party game for a **JetBrains booth** at events like job fairs (JetBrains Hackathon, Belgrade, December 2026). Target audience: tech students. Goal: get people to stop at the booth, have fun together and remember JetBrains.
+**Air Arena** is a 90-second team PvP party game for a **JetBrains booth** at events like job fairs (JetBrains Hackathon, Belgrade, December 2026). Target audience: tech students. Goal: get people to stop at the booth, have fun together and remember JetBrains.
 
 **The pitch in one sentence:** two teams of AI coding agents (pink vs blue, each one a JetBrains IDE project) grab "AI" tokens, commit them in a shared commit zone and dash each other into hallucinations, while the agents roast each other in speech bubbles.
 
@@ -15,7 +15,7 @@ How it is played at the booth:
 1. A big screen (laptop or TV) shows the lobby with a **QR code**.
 2. Visitors scan it with their phones. A **controller page opens in the phone browser** (no app install). They type a name and join.
 3. The phone becomes a **joystick + one button** (READY in the lobby, DASH in the game). Up to 6 players (3v3); **bots** fill empty slots so the teams are always even.
-4. The round lasts **60 seconds**. A result screen shows the winning team and an award per player, then today's scoreboard, then the lobby again.
+4. The round lasts **90 seconds**. A result screen shows the winning team and an award per player, then today's scoreboard, then the lobby again.
 
 The whole experience from scanning to leaving should take about 2 minutes.
 
@@ -40,7 +40,7 @@ All numbers below live in `web/src/host/game/config.ts` (mostly the `SINGULARITY
 - 6 slots: **odd slots = Team Pink (team 0), even slots = Team Blue (team 1)**. Slot colors come from the server.
 - Each lobby picks a random **IDE matchup** (PyCharm, CLion, WebStorm, IntelliJ, Rider, GoLand) with a small **passive** per team: PyCharm a dash hit refunds 0.25 s cooldown, CLion +12% knockback, WebStorm 20% shorter hallucination stun, IntelliJ 25% of knocked-out tokens fly back, Rider +7% speed, GoLand +10 px pickup range. The passive is shown in the lobby under the team name.
 - Each slot gets a random **AI character** per lobby (Claude, Codex, Gemini, Copilot, Junie, DeepSeek): a ball with that logo, a thick team-colored border and the player's name under it.
-- **Bots** (`game/Bot.ts`, utility AI) fill empty slots so both teams match the bigger human team (at least 1v1). A phone that joins or switches team takes a bot's place. Bots weigh collecting, committing, attacking and contesting the zone, never dash teammates and avoid hallucinations.
+- **Bots** (`game/Bot.ts`, utility AI) fill empty slots so both teams match the bigger human team (at least 1v1). A phone that joins or switches team takes a bot's place. Bots weigh collecting, committing, attacking and contesting the zone, never dash teammates and avoid hallucinations. They are tuned for the show more than for winning: a random style per bot (brawler / hoarder / balanced), fights even for no tokens, backing off and circling while the dash recharges, then charging in from range, and roaming instead of camping the zone.
 
 ### 2.3 Movement and dash
 
@@ -58,19 +58,19 @@ All numbers below live in `web/src/host/game/config.ts` (mostly the `SINGULARITY
 ### 2.5 Commit zone and tasks
 
 - One shared commit zone. Standing in it drains your tokens into **your team's score** at 7 tokens/s (1 token = 1 point). Orbs fly from the ball to the team score.
-- **Merge conflict:** if both teams have someone in the zone, nobody commits until one side is pushed out (red banner, red screen edges).
+- **Merge conflict:** if both teams have someone in the zone, nobody commits until one side is pushed out (red banner, red screen edges). If it lasts 2.5 s, every ball in the zone is knocked out of it.
 - **Tasks:** the zone carries a short task ("Fix login bug 12/23") that needs 18–30 committed tokens from anyone. Whoever completes it gives their team **+5 bonus**; confetti in that team's color, then the zone moves to a random spot in the camera view (a dashed ghost shows the new spot 1.5 s before) and gets a new task.
 
 ### 2.6 Hallucinations
 
-- Glitchy "hallucination" fields appear over time (first at 4 s, then every 5.4 s, max 4, each lives 12 s).
+- Glitchy "hallucination" fields appear over time (first at 4 s, then every 4 s, max 4, each lives 12 s, radius 77 px).
 - A ball that touches one is dragged to its center and **stunned for 1.4 s** (glitch effect, "HALLUCINATING"); the phone's joystick shakes and buzzes. Afterwards 2 s immunity. A busy field knocks other balls away.
 - **Secret ending:** a player who hallucinates 10 times ends the round: "DEVELOPER DEFEATED".
 
 ### 2.7 Round flow
 
 ```
-LOBBY --all ready--> 3 2 1 --> KICKOFF (team intro, 3 s) --> FIGHT (60 s) --> RESULT (15 s) --> SCOREBOARD (10 s) --> LOBBY
+LOBBY --all ready--> 3 2 1 --> KICKOFF (team intro, 3 s) --> FIGHT (90 s) --> RESULT (15 s) --> SCOREBOARD (10 s) --> LOBBY
 ```
 
 - **LOBBY:** title, QR code + URL, two team columns with player / bot cards, passives, "Best today", scoreboard button (S). Phones press **READY** (toggle). When at least one phone is there and every phone is ready, a 3-2-1 countdown starts; a new join or an unready cancels it. **SPACE** starts right away; with no phones it starts an **all-bot round** (keyboard players take over bot 1 / bot 2 by pressing their keys).

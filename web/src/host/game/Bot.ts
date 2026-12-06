@@ -7,6 +7,9 @@
  *   contest  - push enemies out of the zone in a merge conflict
  * and steers there with lead for the sliding movement, around hallucination fields and walls.
  * Teammates are never dashed; carrying many tokens near a ready enemy makes it keep its distance.
+ * Bots are tuned for the show more than for winning: each has a random style (brawler / hoarder /
+ * balanced), fights even for no tokens, backs off and circles while its dash recharges and then
+ * charges in from range (big collisions), and wanders instead of camping the commit zone.
  * It returns the same ControlState as a phone or the keyboard, so the scene treats bots like players.
  */
 import { BOUNDS, DASH, SINGULARITY } from './config';
@@ -35,6 +38,12 @@ export class BotBrain {
   private target: Agent | null = null;
   /** Small per-bot personality so bots don't move in lockstep. */
   private readonly greed = 0.85 + Math.random() * 0.3;
+  /** Play style for this round (score multipliers). */
+  private readonly style = B.styles[Math.floor(Math.random() * B.styles.length)];
+  /** Seconds left of pulling away after a dash at a target. */
+  private retreat = 0;
+  /** Which way this bot circles a target while its dash recharges. */
+  private readonly orbitDir = Math.random() < 0.5 ? -1 : 1;
 
   constructor(private readonly me: Agent) {}
 
@@ -47,9 +56,8 @@ export class BotBrain {
       this.plan(world);
     }
     if (this.target && (this.target.stun > 0 || this.target.held)) this.target = null;
-    if (this.mode === 'attack' || this.mode === 'contest') {
-      if (this.target) this.goal = lead(this.target, B.leadTime);
-    }
+    this.retreat = Math.max(0, this.retreat - dt);
+    if ((this.mode === 'attack' || this.mode === 'contest') && this.target) this.goal = this.windUp(this.target);
 
     const inPad = world.pad.contains(me);
     // Merge conflict while we sit in the zone: push the nearest enemy out instead of waiting.
@@ -69,7 +77,23 @@ export class BotBrain {
     }
 
     const dir = this.steer(world);
-    return { dx: dir.x * B.inputScale, dy: dir.y * B.inputScale, actionPressed: this.wantsDash(world, dir) };
+    const dash = this.wantsDash(world, dir);
+    if (dash && (this.mode === 'attack' || this.mode === 'contest')) this.retreat = DASH.duration + B.retreat;
+    // charging a target: full stick for a hard hit
+    const scale = this.target && me.dashReady && this.retreat <= 0 ? 1 : B.inputScale;
+    return { dx: dir.x * scale, dy: dir.y * scale, actionPressed: dash };
+  }
+
+  /** Where to go while fighting `t`: pull away after a dash, circle at range while recharging, else charge. */
+  private windUp(t: Agent): { x: number; y: number } {
+    const me = this.me;
+    const away = toward(t.x, t.y, me.x, me.y);
+    if (this.retreat > 0) return { x: me.x + away.x * 200, y: me.y + away.y * 200 };
+    if (me.dashReady) return lead(t, B.leadTime);
+    // recharging: hold a spot at standoff range, sliding around the target
+    const r = this.dashRange() * B.standoff;
+    const a = Math.atan2(away.y, away.x) + this.orbitDir * B.orbit * 0.35;
+    return { x: t.x + Math.cos(a) * r, y: t.y + Math.sin(a) * r };
   }
 
   // ---------- deciding ----------
@@ -84,8 +108,9 @@ export class BotBrain {
     const needed = travel + me.carried / S.pad.drainRate + B.safety;
     const late = w.timeLeft < needed + 2;
     const threat = this.threat(enemies);
-    let commit = me.carried > 0 ? (me.carried * B.commitWeight * (1 + threat)) / (1 + padDist / 400) : 0;
-    if (me.carried >= B.commitAt * this.greed) commit *= 1.6;
+    const commitAt = B.commitAt * this.greed * this.style.commitAt;
+    let commit = me.carried > 0 ? (me.carried * B.commitWeight * this.style.commit * (1 + threat)) / (1 + padDist / 400) : 0;
+    if (me.carried >= commitAt) commit *= 1.6;
     if (late && me.carried > 0) commit *= 6;
 
     // contest: enemies sitting in the zone while we (or a teammate) want to commit
@@ -116,13 +141,15 @@ export class BotBrain {
       const d = Math.hypot(e.x - me.x, e.y - me.y);
       const missing = 1 - Math.max(0, e.hp - S.hp.dashDamage) / S.hp.max;
       const spill = e.carried * (S.spill.base + S.spill.lowHpBonus * missing);
-      const u = ((spill * B.attackWeight + (w.pad.contains(e) ? 4 : 0)) * (dashSoon ? 1 : 0.35)) / (1 + d / 260);
+      const u =
+        ((spill * B.attackWeight + B.brawlBase + (w.pad.contains(e) ? 4 : 0)) * this.style.attack * (dashSoon ? 1 : B.attackWait)) /
+        (1 + d / 260);
       if (u > attack) {
         attack = u;
         attackTarget = e;
       }
     }
-    if (me.carried >= B.commitAt) attack *= 0.5; // don't brawl with a full pocket
+    if (me.carried >= commitAt) attack *= 0.5; // don't brawl with a full pocket
 
     // collect: best token cluster, discounted near enemies and fields
     let collect = 0;
@@ -142,18 +169,22 @@ export class BotBrain {
         best = t;
       }
     }
+    collect *= this.style.collect;
     if (late) collect *= 0.2;
 
+    // a little randomness each think: less optimal, more lively
+    const jitter = (): number => 1 + (Math.random() * 2 - 1) * B.noise;
     const options: [Mode, number][] = [
-      ['commit', commit],
-      ['contest', contestTarget ? contest : 0],
-      ['attack', attackTarget ? attack : 0],
-      ['collect', best ? collect : 0],
+      ['commit', commit * (late ? 1 : jitter())],
+      ['contest', contestTarget ? contest * jitter() : 0],
+      ['attack', attackTarget ? attack * jitter() : 0],
+      ['collect', best ? collect * jitter() : 0],
     ];
     // stickiness: keep the current plan unless another is clearly better
     const scored = options.map(([m, u]) => [m, m === this.mode ? u * B.stickiness : u] as [Mode, number]);
     scored.sort((a, b) => b[1] - a[1]);
     const [mode, u] = scored[0];
+    const wasIdle = this.mode === 'idle';
     this.mode = u > 0 ? mode : 'idle';
     this.target = mode === 'attack' ? attackTarget : mode === 'contest' ? contestTarget : null;
     if (this.mode === 'commit') {
@@ -161,8 +192,10 @@ export class BotBrain {
       this.goal = { x: w.pad.x + (me.team === 0 ? -20 : 20), y: w.pad.y + 10 };
     } else if (this.mode === 'collect' && best) {
       this.goal = { x: best.x, y: best.y };
-    } else if (this.mode === 'idle') {
-      this.goal = { x: w.pad.x, y: w.pad.y + w.pad.radius + 120 };
+    } else if (this.mode === 'idle' && !wasIdle) {
+      // nothing to do: roam somewhere instead of camping by the zone
+      const m = B.wallMargin * 2;
+      this.goal = { x: m + Math.random() * (BOUNDS.width - 2 * m), y: BOUNDS.top + m + Math.random() * (BOUNDS.height - BOUNDS.top - 2 * m) };
     }
   }
 

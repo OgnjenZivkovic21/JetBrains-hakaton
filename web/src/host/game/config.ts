@@ -492,8 +492,8 @@ export const SINGULARITY = {
    * "points worth" of collecting, committing, attacking and contesting the zone.
    */
   bots: {
-    /** Lobby fills empty slots with bots up to this many agents per team (3 = always 3v3). */
-    teamSize: 3,
+    /** Smallest team size: bots fill slots so both teams match the bigger human team (at least this many). */
+    teamSize: 1,
     names: ['bot_byte', 'bot_null', 'bot_cache', 'bot_sudo', 'bot_regex', 'bot_lint'],
     /** Bots move at this share of full speed (a bit easier than a player at full stick). */
     inputScale: 0.9,
@@ -541,7 +541,7 @@ export const SINGULARITY = {
    * The arena is wider than the screen: zoom 1 (normal size) when the balls are close together,
    * down to ARENA.width / width (whole arena) when they spread out. Height follows the screen ratio.
    */
-  world: { width: 2048, tokens: 68 },
+  world: { width: 1840, tokens: 55 },
   /** Ball look (arena only): ground shadow, team glow, carried tokens in orbit, dash trail, gloss, flashes. */
   ball: {
     /** Team-colored border of the ball: this many times the normal ring width. */

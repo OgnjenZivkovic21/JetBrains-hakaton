@@ -637,6 +637,11 @@ export const SINGULARITY = {
   readyCountdown: 3,
   /** Secret ending: a ball that hallucinates this many times ends the round, "Developer defeated", its team wins. */
   secretWin: { falls: 10 },
+  /**
+   * Before the result: a glitchy "there is a secret ending, ask at the booth" screen, shown when the
+   * round ended normally and the secret ending is on (admin panel). SPACE skips it after `skipAfter` s.
+   */
+  teaser: { enabled: true, seconds: 6.5, skipAfter: 1.5 },
   /** Stunned (hallucinating) ball: RGB split px, glitch bars, burst rhythm, orbiting noise pixels. */
   stunGlitch: { split: 3, bars: 5, shift: 18, burstRate: 2, burstShare: 0.3, pixels: 6 },
   /** Team bases (spawn), as fractions of the play area: left and right side. */

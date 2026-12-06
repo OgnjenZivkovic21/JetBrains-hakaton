@@ -6,6 +6,7 @@ import { COLORS, SINGULARITY, UI } from '../game/config';
 import { SCENES, type AgentResult, type RoundEndPayload } from '../game/types';
 import { saveArenaRound } from '../ui/arenaBest';
 import { sfx } from '../ui/Sound';
+import { music } from '../ui/Music';
 import { addAvatar, avatarFor } from '../ui/avatars';
 import { currentMatchup, ideTexture, type Ide } from '../game/matchup';
 import { characterFor, TEAMS, teamFor } from '../../shared/characters';
@@ -28,6 +29,7 @@ export class ArenaResultScene extends Phaser.Scene {
   }
 
   create(data: RoundEndPayload): void {
+    music.play('result');
     this.remaining = SINGULARITY.result;
     this.openedAt = this.time.now;
     this.leaving = false;

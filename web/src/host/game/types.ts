@@ -71,6 +71,8 @@ export const SCENES = {
   arena: 'Arena',
   /** Between the lobby and the arena: the Air face picks its champions. */
   delegate: 'Delegate',
+  /** After a normal round: teases the secret ending (ask at the booth), then the result. */
+  teaser: 'Teaser',
   arenaResult: 'ArenaResult',
   /** Today's scoreboard: after the result screen, and from the lobby. */
   scoreboard: 'Scoreboard',

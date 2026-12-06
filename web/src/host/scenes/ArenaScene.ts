@@ -656,6 +656,8 @@ export class ArenaScene extends Phaser.Scene {
       awards: arenaAwards(agents),
     };
     bus.emit('roundEnd', result);
-    this.scene.start(SCENES.arenaResult, result);
+    // No secret ending this round: tease it first (ask at the booth), then the result.
+    const tease = S.teaser.enabled && settings.secretEnding && !secret;
+    this.scene.start(tease ? SCENES.teaser : SCENES.arenaResult, result);
   }
 }

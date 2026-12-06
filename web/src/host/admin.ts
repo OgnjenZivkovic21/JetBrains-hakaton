@@ -22,8 +22,9 @@ export function initAdmin(game: Phaser.Game): void {
 
   const screen = (): AdminState['screen'] => {
     const keys = activeKeys();
-    if (keys.includes(SCENES.arena)) return 'arena';
-    if (keys.includes(SCENES.arenaResult)) return 'result';
+    // the delegate intro opens the round, so it counts as a running round
+    if (keys.includes(SCENES.arena) || keys.includes(SCENES.delegate)) return 'arena';
+    if (keys.includes(SCENES.arenaResult) || keys.includes(SCENES.teaser)) return 'result';
     if (keys.includes(SCENES.scoreboard)) return 'scoreboard';
     if (keys.includes(SCENES.lobby)) return 'lobby';
     return 'other';

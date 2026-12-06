@@ -124,6 +124,18 @@ class Sfx {
     this.tone(587, 0.12, 'triangle', 0.25);
     this.tone(440, 0.2, 'triangle', 0.25, 0.14);
   }
+  /** Glitchy digital stutter (secret ending teaser). */
+  glitch(): void {
+    for (let i = 0; i < 6; i++) {
+      this.tone(200 + Math.random() * 1600, 0.035, 'square', 0.12, i * 0.045);
+    }
+    this.noise(0.18, 0.2);
+  }
+  /** Low, mysterious reveal: a minor chord with a slow bend down. */
+  mystery(): void {
+    [220, 261.6, 329.6].forEach((f, i) => this.tone(f, 1.4, 'triangle', 0.16, i * 0.06, f * 0.94));
+    this.tone(880, 0.6, 'sine', 0.08, 0.3, 830);
+  }
   countdown(go: boolean): void {
     this.tone(go ? 880 : 440, go ? 0.3 : 0.12, 'square', 0.2);
   }

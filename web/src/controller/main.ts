@@ -63,6 +63,7 @@ const dashBtn = byId<HTMLButtonElement>('dash-btn');
 const dashLabel = byId('dash-label');
 const dashCooldown = byId('dash-cooldown');
 const statusLine = byId('status-line');
+const secretHint = byId('secret-hint');
 const joystickZone = byId('joystick-zone');
 const joyGhost = byId('joy-ghost');
 
@@ -304,6 +305,8 @@ function applyPhase(): void {
     updateStatus(`Round over. You are: ${award ?? 'Team Player'} (${score} committed)`);
     dashBtn.classList.add('disabled');
   }
+  // after a round: a nudge to come and ask about the secret ending at the booth
+  secretHint.classList.toggle('hidden', phase !== 'result');
 }
 
 function setupJoystick(): void {

@@ -115,7 +115,7 @@ export class Agent implements AgentView {
       .text(0, 0, '', { fontFamily: 'monospace', fontSize: '13px', color: COLORS.danger, fontStyle: 'bold' })
       .setOrigin(0.5, 1);
     this.stunText = scene.add
-      .text(0, 0, 'STUNNED', { fontFamily: 'monospace', fontSize: '11px', color: '#ffffff', fontStyle: 'bold' })
+      .text(0, 0, 'HALLUCINATING', { fontFamily: 'monospace', fontSize: '11px', color: '#ffffff', fontStyle: 'bold' })
       .setOrigin(0.5)
       .setVisible(false);
     this.squash = scene.add.container(0, 0, [this.body]);
@@ -469,27 +469,58 @@ export class Agent implements AgentView {
     this.status.setOrigin(0, 0.5);
     this.status.setPosition(x + w + 5, y + h / 2);
 
-    // Stun indicator: purple pill with a draining bar above the HP bar.
+    // Stun = hallucinating: glitch look matching the hallucination fields.
     this.stunText.setVisible(this.stun > 0);
     if (this.stun > 0) {
-      const pw = 64;
+      const G = SINGULARITY.stunGlitch;
+      const frame = Math.floor(this.stun * 20);
+      const burst = (this.stun * G.burstRate) % 1 < G.burstShare;
+      const split = G.split * (burst ? 2.5 : 1);
+
+      // RGB-split ghosts of the ball's outline (magenta left, cyan right).
+      o.lineStyle(3, 0xff2bd6, 0.85);
+      o.strokeCircle(-split, 0, r + 1);
+      o.lineStyle(3, 0x2bf0ff, 0.85);
+      o.strokeCircle(split, 0, r + 1);
+
+      // Horizontal glitch bars across the ball, jumping sideways.
+      for (let i = 0; i < G.bars; i++) {
+        const n = noise(frame * 7 + i * 31);
+        if (!burst && n < 0.5) continue;
+        const by = (noise(frame * 13 + i * 17) * 2 - 1) * r * 0.85;
+        const half = Math.sqrt(Math.max(0, r * r - by * by));
+        const shift = (noise(frame * 3 + i) - 0.5) * G.shift;
+        o.fillStyle(n > 0.75 ? 0xff2bd6 : n > 0.5 ? 0x2bf0ff : 0x0b0618, 0.75);
+        o.fillRect(-half + shift, by, half * 2, 2 + Math.floor(noise(i + frame) * 4));
+      }
+
+      // Noise pixels orbiting the top of the ball (instead of dizzy stars).
+      const t = this.stun * 5;
+      for (let i = 0; i < G.pixels; i++) {
+        const a = t + (i * Math.PI * 2) / G.pixels;
+        const px = Math.cos(a) * r * 0.8;
+        const py2 = -r * 0.95 + Math.sin(a) * r * 0.25;
+        const size = 3 + (i % 2) * 2;
+        o.fillStyle(i % 2 ? 0x2bf0ff : 0xff2bd6, Math.sin(a) > 0 ? 1 : 0.5);
+        o.fillRect(px - size / 2, py2 - size / 2, size, size);
+      }
+
+      // Pill: dark with an RGB-split rim and a draining bar.
+      const pw = 104;
       const ph = 16;
       const py = y - ph - 6;
-      o.fillStyle(0xb345f1, 1);
-      o.fillRoundedRect(-pw / 2, py, pw, ph, ph / 2);
-      o.fillStyle(0xffffff, 0.35);
+      const jx = burst ? (noise(frame * 5) - 0.5) * 6 : 0;
+      o.fillStyle(0xff2bd6, 0.9);
+      o.fillRoundedRect(-pw / 2 - 2 + jx, py, pw, ph, ph / 2);
+      o.fillStyle(0x2bf0ff, 0.9);
+      o.fillRoundedRect(-pw / 2 + 2 + jx, py, pw, ph, ph / 2);
+      o.fillStyle(0x0b0618, 1);
+      o.fillRoundedRect(-pw / 2 + jx, py, pw, ph, ph / 2);
       const left = this.stunTime > 0 ? this.stun / this.stunTime : 0;
-      o.fillRoundedRect(-pw / 2 + 3, py + ph - 4, (pw - 6) * left, 2, 1);
-      this.stunText.setPosition(0, py + ph / 2 - 1);
-      // Dizzy stars circling the top of the ball.
-      const t = this.stun * 6;
-      for (let i = 0; i < 3; i++) {
-        const a = t + (i * Math.PI * 2) / 3;
-        const sx = Math.cos(a) * r * 0.7;
-        const sy = -r * 0.85 + Math.sin(a) * r * 0.22;
-        o.fillStyle(0xfcf84a, Math.sin(a) > 0 ? 1 : 0.55);
-        o.fillCircle(sx, sy, 3.5);
-      }
+      o.fillStyle(0xb345f1, 0.9);
+      o.fillRoundedRect(-pw / 2 + 4 + jx, py + ph - 4, (pw - 8) * left, 2, 1);
+      this.stunText.setPosition(jx, py + ph / 2 - 1);
+      this.stunText.setShadow(burst ? -2 : -1, 0, '#ff2bd6', 0, false, true);
     }
   }
 
@@ -566,4 +597,10 @@ export function separateAgents(
       }
     }
   }
+}
+
+/** Cheap deterministic noise in 0..1 (stun glitch). */
+function noise(n: number): number {
+  const v = Math.sin(n * 12.9898) * 43758.5453;
+  return v - Math.floor(v);
 }

@@ -396,7 +396,25 @@ export const SINGULARITY = {
     minDistAgent: 120,
     minDistField: 180,
     margin: 30,
+    /** Look of a hallucination: glitchy disc with RGB split, drifting garbage glyphs and pixel noise. */
+    look: {
+      /** Height of the horizontal glitch slices (px) and how far a slice jumps sideways in a burst. */
+      slice: 7,
+      glitchShift: 14,
+      /** Glitch bursts: per second, and the share of each period that glitches. */
+      burstRate: 1.3,
+      burstShare: 0.22,
+      /** RGB split of the rim (px) and its wobble. */
+      rgbSplit: 3,
+      wobble: 3,
+      /** Garbage glyphs drifting inside, and noise pixels per frame. */
+      glyphs: 5,
+      glyphOrbit: 0.6,
+      noise: 14,
+    },
   },
+  /** Stunned (hallucinating) ball: RGB split px, glitch bars, burst rhythm, orbiting noise pixels. */
+  stunGlitch: { split: 3, bars: 5, shift: 18, burstRate: 2, burstShare: 0.3, pixels: 6 },
   /** Team bases (spawn), as fractions of the play area: left and right side. */
   bases: [
     { x: 0.12, y: 0.5 },

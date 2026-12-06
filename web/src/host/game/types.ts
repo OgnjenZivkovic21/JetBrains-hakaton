@@ -69,6 +69,8 @@ export const SCENES = {
   result: 'Result',
   /** Singularity mode (experiment). */
   arena: 'Arena',
+  /** Between the lobby and the arena: the Air face picks its champions. */
+  delegate: 'Delegate',
   arenaResult: 'ArenaResult',
   /** Today's scoreboard: after the result screen, and from the lobby. */
   scoreboard: 'Scoreboard',

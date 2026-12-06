@@ -679,3 +679,45 @@ export const PASSIVES: Record<'intellij' | 'clion' | 'goland' | 'pycharm' | 'rid
   rider: { ...NO_PASSIVE, text: '+7% movement speed', speed: 1.07 },
   goland: { ...NO_PASSIVE, text: '+10 px token pickup range', pickup: 10 },
 };
+
+/**
+ * "Who will I delegate this to?" scene between the lobby and the arena (scenes/DelegateScene.ts):
+ * the JetBrains Air logo as a face picks its champions; two white gloves hold each team's marbles.
+ * Times in seconds from the scene start, sizes in logical pixels.
+ */
+export const DELEGATE = {
+  /** The scene ends and the arena starts (its kickoff VS intro follows). */
+  duration: 5.2,
+  logo: { x: 640, y: 236, size: 210, in: 0.5, glow: 0x9b6bff, talkPulse: 0.05 },
+  bubble: { x: 640, y: 78, width: 820, height: 74, typeRate: 30 },
+  /** Bubble lines: [start time, text]. */
+  lines: [
+    [0.6, 'New task in the queue… who do I delegate it to?'],
+    [3.0, 'Who will be my champion?'],
+  ] as readonly (readonly [number, string])[],
+  /** The face leans toward a hand at these times (team 0 = left glove, 1 = right glove), null = center. */
+  looks: [
+    [1.7, 0],
+    [2.4, 1],
+    [3.0, null],
+  ] as readonly (readonly [number, 0 | 1 | null])[],
+  lean: { x: 26, angle: 7, duration: 0.35 },
+  hands: {
+    x: [330, 950],
+    /** Center of the marble row in the palm. */
+    y: 510,
+    /** Rise from below the screen. */
+    in: 0.3,
+    inDuration: 0.7,
+    bob: { amplitude: 7, period: 1.6 },
+    /** The considered hand lifts and grows a little. */
+    pick: { lift: 22, scale: 1.08 },
+  },
+  marble: { radius: 38, spacing: 76 },
+  /** Team name and player names, under each glove. */
+  captions: { titleY: 664, namesY: 696 },
+  /** Hands throw toward the center, the screen flashes, the arena starts. */
+  exit: 4.6,
+  caption: 'JetBrains Air  ·  delegates your tasks to AI agents',
+  depthFront: 10,
+} as const;

@@ -684,7 +684,7 @@ export class LobbyScene extends Phaser.Scene {
     if (phones.length === 0) {
       const all: AgentInfo[] = [];
       for (let s = 1; s <= MAX_PLAYERS; s++) all.push({ id: s, name: SINGULARITY.bots.names[s - 1], color: COLORS.slots[s - 1], bot: true });
-      this.scene.start(SCENES.arena, { keyboard: true, agents: all });
+      this.scene.start(SCENES.delegate, { keyboard: true, agents: all });
       return;
     }
     // Bots fill their slots; one whose slot a keyboard player uses moves to a free slot of its team.
@@ -706,7 +706,7 @@ export class LobbyScene extends Phaser.Scene {
       bots.push({ id: slot, name: SINGULARITY.bots.names[slot - 1], color: COLORS.slots[slot - 1], bot: true });
     }
     const data: GameStartData = { ...humans, agents: [...humans.agents, ...bots].sort((a, b) => a.id - b.id) };
-    this.scene.start(SCENES.arena, data);
+    this.scene.start(SCENES.delegate, data);
   }
 }
 

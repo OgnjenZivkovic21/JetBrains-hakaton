@@ -7,17 +7,21 @@ import { SCENES, type AgentResult, type RoundEndPayload } from '../game/types';
 import { saveArenaRound } from '../ui/arenaBest';
 import { sfx } from '../ui/Sound';
 import { addAvatar, avatarFor } from '../ui/avatars';
-import { currentMatchup, ideTexture } from '../game/matchup';
+import { currentMatchup, ideTexture, type Ide } from '../game/matchup';
 import { characterFor, TEAMS, teamFor } from '../../shared/characters';
 
 const FONT = '"JetBrains Mono", "Fira Code", Consolas, monospace';
-const CARD = { width: 188, height: 230, gap: 14, y: 300 } as const;
+const SANS = '"Inter", "Segoe UI", system-ui, sans-serif';
+const R = SINGULARITY.results;
+const CARD = R.card;
 
 export class ArenaResultScene extends Phaser.Scene {
   private remaining = 0;
   private openedAt = 0;
   private leaving = false;
   private countdownText!: Phaser.GameObjects.Text;
+  /** This round's place on today's scoreboard (highlighted there), if it made it. */
+  private boardAt: number | null = null;
 
   constructor() {
     super(SCENES.arenaResult);
@@ -28,6 +32,9 @@ export class ArenaResultScene extends Phaser.Scene {
     this.openedAt = this.time.now;
     this.leaving = false;
     const teams = data.teams ?? { scores: [0, 0] as [number, number], winner: null };
+    // Flat dark JetBrains surface with one soft gradient glow behind the title in the winner's IDE colors.
+    const matchup = currentMatchup();
+    this.add.image(0, 0, resultBackground(this, teams.winner === null ? null : matchup[teams.winner])).setOrigin(0);
 
     const secret = teams.secret;
     this.add
@@ -42,10 +49,10 @@ export class ArenaResultScene extends Phaser.Scene {
     const titleText = secret ? 'DEVELOPER DEFEATED' : winner === null ? 'MERGE CONFLICT: DRAW' : `${ides[winner].team.toUpperCase()} WINS!`;
     const title = this.add
       .text(640, 104, titleText, {
-        fontFamily: FONT,
-        fontSize: '60px',
+        fontFamily: SANS,
+        fontSize: '64px',
         fontStyle: 'bold',
-        color: secret ? '#ffffff' : winner === null ? '#FCF84A' : TEAMS[winner].color,
+        color: '#ffffff',
       })
       .setOrigin(0.5)
       .setScale(0.5)
@@ -70,7 +77,7 @@ export class ArenaResultScene extends Phaser.Scene {
     const score = (x: number, team: 0 | 1, originX: number): void => {
       const text = this.add
         .text(x, 190, `${ides[team].team}  ${teams.scores[team]}`.toUpperCase(), {
-          fontFamily: FONT,
+          fontFamily: SANS,
           fontSize: '32px',
           fontStyle: 'bold',
           color: TEAMS[team].color,
@@ -97,10 +104,25 @@ export class ArenaResultScene extends Phaser.Scene {
       )
       .setOrigin(0.5);
 
-    if (winner !== null && !secret && saveArenaRound(playerNames(data.agents.filter((a) => a.pvp?.team === winner).map((a) => a.name)), teams.scores[winner])) {
+    this.boardAt = null;
+    const names = winner === null ? null : playerNames(data.agents.filter((a) => a.pvp?.team === winner).map((a) => a.name));
+    const saved =
+      winner !== null && !secret && names
+        ? saveArenaRound({
+            name: names,
+            team: ides[winner].team,
+            ide: ides[winner].key,
+            score: teams.scores[winner],
+            against: teams.scores[winner === 0 ? 1 : 0],
+          })
+        : null;
+    if (saved) {
+      this.boardAt = saved.at;
+      const msg = saved.rank === 1 ? 'New best round of the day!' : `#${saved.rank} on today's scoreboard`;
       const best = this.add
-        .text(640, 560, "New best round of the day!", { fontFamily: FONT, fontSize: '20px', fontStyle: 'bold', color: '#FCF84A' })
-        .setOrigin(0.5);
+        .text(640, 568, msg, { fontFamily: FONT, fontSize: '20px', fontStyle: 'bold', color: '#FCF84A' })
+        .setOrigin(0.5)
+        .setStroke('#1e1f22', 6);
       this.tweens.add({ targets: best, alpha: 0.4, duration: 600, yoyo: true, repeat: -1 });
     }
     this.drawAgents(data.agents, data.awards ?? {});
@@ -123,11 +145,12 @@ export class ArenaResultScene extends Phaser.Scene {
   private backToLobby(): void {
     if (this.leaving) return;
     this.leaving = true;
-    this.scene.start(SCENES.lobby);
+    // Then today's scoreboard (with this round highlighted), which returns to the lobby.
+    this.scene.start(SCENES.scoreboard, { highlightAt: this.boardAt, seconds: SINGULARITY.board.afterRound });
   }
 
   private updateCountdown(): void {
-    this.countdownText.setText(`Back to the lobby in ${Math.ceil(this.remaining)}… · SPACE to skip`);
+    this.countdownText.setText(`Scoreboard in ${Math.ceil(this.remaining)}… · SPACE to skip`);
   }
 
   private drawAgents(agents: AgentResult[], awards: Record<number, string>): void {
@@ -135,6 +158,9 @@ export class ArenaResultScene extends Phaser.Scene {
     const sorted = [...agents].sort((a, b) => teamFor(a.id) - teamFor(b.id) || a.id - b.id);
     const total = sorted.length * CARD.width + (sorted.length - 1) * CARD.gap;
     const left = 640 - total / 2;
+    // MVP: most committed tokens overall (ties: lower slot); nobody if nothing was committed.
+    const mvp = [...agents].sort((a, b) => (b.pvp?.committed ?? 0) - (a.pvp?.committed ?? 0) || a.id - b.id)[0];
+    const mvpId = mvp && (mvp.pvp?.committed ?? 0) > 0 ? mvp.id : null;
     sorted.forEach((agent, i) => {
       const x = left + i * (CARD.width + CARD.gap);
       const cx = x + CARD.width / 2;
@@ -143,11 +169,15 @@ export class ArenaResultScene extends Phaser.Scene {
       const p = agent.pvp;
 
       const card = this.add.container(0, 0);
+      const isMvp = agent.id === mvpId;
+      // IDE panel card: dark gray, thin border, team color as a strip on top; MVP gets a gold border.
       const g = this.add.graphics();
-      g.fillStyle(0x2b2d30, 1);
-      g.fillRoundedRect(x, CARD.y, CARD.width, CARD.height, 14);
-      g.lineStyle(3, color, 1);
-      g.strokeRoundedRect(x, CARD.y, CARD.width, CARD.height, 14);
+      g.fillStyle(0x2b2d30, 0.97);
+      g.fillRoundedRect(x, CARD.y, CARD.width, CARD.height, 10);
+      g.lineStyle(isMvp ? 2 : 1, isMvp ? 0xfcf84a : 0x43454a, 1);
+      g.strokeRoundedRect(x, CARD.y, CARD.width, CARD.height, 10);
+      g.fillStyle(color, 1);
+      g.fillRect(x + 14, CARD.y, CARD.width - 28, 4);
 
       const text = (y: number, s: string, size: number, c: string, bold = false): Phaser.GameObjects.Text =>
         this.add
@@ -155,16 +185,51 @@ export class ArenaResultScene extends Phaser.Scene {
           .setOrigin(0.5);
       card.add([
         g,
-        ...addAvatar(this, avatarFor(agent.id), cx, CARD.y + 46, 28, color),
-        text(94, agent.name, 19, COLORS.text, true),
-        text(116, characterFor(agent.id).name, 13, COLORS.muted),
-        text(146, award, 17, agent.color, true),
-        text(170, arenaAwardReason(award, agent), 12, COLORS.text),
-        text(204, p ? `committed ${p.committed} · knocked ${p.spilled}\nhits ${p.dashHits} · stunned ${p.falls}` : '', 12, COLORS.muted),
+        ...addAvatar(this, avatarFor(agent.id), cx, CARD.y + 52, 36, color),
+        text(108, agent.name, 23, COLORS.text, true),
+        text(132, characterFor(agent.id).name, 15, COLORS.muted),
+        text(166, award, 20, agent.color, true),
+        text(192, arenaAwardReason(award, agent), 15, COLORS.text),
+        text(230, p ? `committed ${p.committed} · knocked ${p.spilled}\nhits ${p.dashHits} · stunned ${p.falls}` : '', 13, '#a9acb6'),
       ]);
+      const delay = 300 + i * 120;
       card.setAlpha(0).setY(30);
-      this.tweens.add({ targets: card, alpha: 1, y: 0, duration: 400, delay: 300 + i * 120, ease: 'Cubic.Out' });
+      this.tweens.add({ targets: card, alpha: 1, y: 0, duration: 400, delay, ease: 'Cubic.Out' });
+      if (isMvp) {
+        // Gold "MVP" ribbon on top of the card and a confetti burst from it.
+        const ribbon = this.add
+          .text(cx, CARD.y - 2, '★ MVP ★', { fontFamily: FONT, fontSize: '18px', fontStyle: 'bold', color: '#1e1f22', backgroundColor: '#FCF84A', padding: { x: 10, y: 4 } })
+          .setOrigin(0.5)
+          .setAlpha(0);
+        this.tweens.add({ targets: ribbon, alpha: 1, scale: { from: 1.6, to: 1 }, duration: 350, delay: delay + 350, ease: 'Back.Out' });
+        this.time.delayedCall(delay + 400, () => this.confetti(cx, CARD.y + 40));
+      }
     });
+  }
+
+  private confetti(x: number, y: number): void {
+    const key = 'confetti-bit';
+    if (!this.textures.exists(key)) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 1);
+      g.fillRect(0, 0, 8, 4);
+      g.generateTexture(key, 8, 4);
+      g.destroy();
+    }
+    const colors = [0xfcf84a, 0xff318c, 0x087cfa, 0x21d789, 0xffffff];
+    const emitter = this.add.particles(x, y, key, {
+      speed: { min: 180, max: 520 },
+      angle: { min: 200, max: 340 },
+      gravityY: 520,
+      lifespan: 2200,
+      rotate: { start: 0, end: 720 },
+      scale: { start: 1.2, end: 0.8 },
+      alpha: { start: 1, end: 0 },
+      tint: colors,
+      emitting: false,
+    });
+    emitter.explode(R.confetti);
+    sfx.milestone();
   }
 
   private drawQuote(agents: AgentResult[]): void {
@@ -173,7 +238,7 @@ export class ArenaResultScene extends Phaser.Scene {
     const line = pickLine('roundEnd');
     if (!line) return;
     this.add
-      .text(640, 600, `${speaker.name}: “${line}”`, { fontFamily: FONT, fontSize: '22px', fontStyle: 'italic', color: speaker.color })
+      .text(640, 622, `${speaker.name}: “${line}”`, { fontFamily: FONT, fontSize: '22px', fontStyle: 'italic', color: speaker.color })
       .setOrigin(0.5);
   }
 }
@@ -183,4 +248,35 @@ function playerNames(names: string[]): string | null {
   if (names.length === 0) return null;
   if (names.length === 1) return names[0];
   return `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`;
+}
+
+/** Dark surface with a soft glow at the top: the winner's logo colors, or pink and blue on a draw. */
+function resultBackground(scene: Phaser.Scene, ide: Ide | null): string {
+  const key = `result-bg-${ide?.key ?? 'draw'}`;
+  if (scene.textures.exists(key)) return key;
+  const tex = scene.textures.createCanvas(key, 1280, 720);
+  if (!tex) return key;
+  const ctx = tex.getContext();
+  ctx.fillStyle = '#18191c';
+  ctx.fillRect(0, 0, 1280, 720);
+  const glow = (x: number, color: string, alpha: number): void => {
+    const c = Phaser.Display.Color.HexStringToColor(color);
+    const g = ctx.createRadialGradient(x, 90, 10, x, 90, 560);
+    g.addColorStop(0, `rgba(${c.red}, ${c.green}, ${c.blue}, ${alpha})`);
+    g.addColorStop(1, `rgba(${c.red}, ${c.green}, ${c.blue}, 0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 1280, 720);
+  };
+  if (ide) {
+    glow(500, ide.palette[0], 0.34);
+    glow(780, ide.palette[2], 0.28);
+    glow(640, ide.palette[1], 0.18);
+  } else {
+    glow(420, '#FF318C', 0.3);
+    glow(860, '#087CFA', 0.3);
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.04)';
+  for (let x = 20; x < 1280; x += 40) for (let y = 20; y < 720; y += 40) ctx.fillRect(x, y, 1.5, 1.5);
+  tex.refresh();
+  return key;
 }

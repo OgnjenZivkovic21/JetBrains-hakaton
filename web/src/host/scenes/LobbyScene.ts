@@ -5,7 +5,7 @@
  */
 import Phaser from 'phaser';
 import QRCode from 'qrcode';
-import { AVATARS, COLORS, PASSIVES, ROUND, SINGULARITY, UI } from '../game/config';
+import { AVATARS, COLORS, PASSIVES, SINGULARITY, UI } from '../game/config';
 import { SCENES, type AgentInfo, type GameStartData } from '../game/types';
 import { net } from '../net';
 import { loadArenaBest } from '../ui/arenaBest';
@@ -37,20 +37,32 @@ const L = {
 } as const;
 
 const THEME = [
-  { bg: 0x3b0f26, fill: 0x5c1a3d, border: 0xff4d9a, text: '#FF4D9A' },
-  { bg: 0x0c1f47, fill: 0x16387a, border: 0x4d8dff, text: '#4D8DFF' },
+  { glow: '#FF318C', border: 0xff4d9a, text: '#FF4D9A' },
+  { glow: '#087CFA', border: 0x4d8dff, text: '#4D8DFF' },
 ] as const;
+/** JetBrains New UI (dark) panel colors for the cards. */
+const PANEL = { bg: 0x1e1f22, card: 0x2b2d30, border: 0x43454a, empty: 0x5a5d63, ready: 0x21d789 } as const;
 
 export class LobbyScene extends Phaser.Scene {
   private qrLayer!: Phaser.GameObjects.Container;
   private cardLayer!: Phaser.GameObjects.Container;
+  /** Slots shown as joined last time the cards were drawn, and when each new one joined (it pops in). */
+  private shownSlots = new Set<number>();
+  private readonly joinedAt = new Map<number, number>();
+  /** "Scan to join" texts and dashed borders of empty slots, pulsed in update(). */
+  private emptyPulse: { setAlpha(value: number): unknown }[] = [];
   private bottomLayer!: Phaser.GameObjects.Container;
   private statusText!: Phaser.GameObjects.Text;
   /** Room code whose QR code is currently shown (or being generated). */
   private qrRoom: string | null = null;
   private alive = false;
   /** Scene time (ms) when the auto-start fires, or null if no countdown is running. */
-  private autoStartAt: number | null = null;
+  /** Players who pressed READY on their phone this lobby. */
+  private readonly ready = new Set<number>();
+  /** Scene time when the "3 2 1" countdown started (everyone ready), or null. */
+  private countdownAt: number | null = null;
+  private lastCountdown = 0;
+  private vsText!: Phaser.GameObjects.Text;
   private lastBottom = '';
   private openedAt = 0;
   private starting = false;
@@ -66,10 +78,13 @@ export class LobbyScene extends Phaser.Scene {
   create(): void {
     this.alive = true;
     this.qrRoom = null;
-    this.autoStartAt = null;
+    this.ready.clear();
+    this.countdownAt = null;
     this.lastBottom = '';
     this.openedAt = this.time.now;
     this.starting = false;
+    // Players still connected from the last round are already "shown": only new joins pop in.
+    this.shownSlots = new Set(net.players().map((p) => p.id));
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.alive = false;
     });
@@ -105,7 +120,8 @@ export class LobbyScene extends Phaser.Scene {
         })
         .setOrigin(right ? 1 : 0, 0.5);
     }
-    this.add
+    // "VS", replaced by the 3 2 1 countdown once everyone is ready.
+    this.vsText = this.add
       .text(640, L.vsY, 'VS', { fontFamily: SANS, fontSize: '112px', fontStyle: 'bold', color: '#ffffff' })
       .setOrigin(0.5);
 
@@ -121,36 +137,111 @@ export class LobbyScene extends Phaser.Scene {
       net.on('room', () => this.refresh()),
       net.on('playerJoined', () => {
         sfx.join();
-        // Auto-start only counts down when a new join brings the lobby to 2+ players,
-        // so phones left connected after a round don't loop rounds forever.
-        if (this.autoStartAt === null && net.players().length >= 2) {
-          this.autoStartAt = this.time.now + ROUND.lobbyAutoStart * 1000;
-        }
+        // A new agent is not ready yet: any running countdown stops until everyone is ready again.
+        this.checkReady();
         this.refresh();
       }),
-      net.on('playerLeft', () => {
-        if (net.players().length < 2) this.autoStartAt = null;
+      net.on('playerLeft', (p) => {
+        this.ready.delete(p.id);
+        this.checkReady();
         this.refresh();
       }),
-      net.on('action', () => this.requestStart()),
+      net.on('action', (id) => this.toggleReady(id)),
     ];
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => offs.forEach((off) => off()));
 
     this.input.keyboard?.on('keydown-SPACE', () => this.requestStart());
+    this.drawScoreboardButton();
 
     this.refresh();
   }
 
   update(): void {
     if (this.starting) return;
-    if (this.autoStartAt !== null && this.time.now >= this.autoStartAt) {
-      this.startRound();
-      return;
+    // Empty slots breathe gently so passers-by notice them.
+    const k = 0.5 + 0.5 * Math.sin(this.time.now / 450);
+    for (const o of this.emptyPulse) o.setAlpha(0.45 + 0.55 * k);
+    if (this.countdownAt !== null) {
+      const left = SINGULARITY.readyCountdown - (this.time.now - this.countdownAt) / 1000;
+      if (left <= 0) {
+        this.startRound();
+        return;
+      }
+      const n = Math.ceil(left);
+      if (n !== this.lastCountdown) {
+        this.lastCountdown = n;
+        sfx.countdown(false);
+        this.vsText.setText(String(n)).setColor('#FCF84A');
+        this.tweens.add({ targets: this.vsText, scale: { from: 1.6, to: 1 }, duration: 350, ease: 'Back.Out' });
+      }
     }
     this.drawBottom();
   }
 
-  /** SPACE or phone DASH; ignored right after the lobby opens (buttons still held from the last round). */
+  /**
+   * Phone READY button (the action button) toggles ready / not ready; un-readying stops the countdown.
+   * Ignored right after the lobby opens (buttons still held from the last round).
+   */
+  private toggleReady(id: number): void {
+    if (this.starting || this.time.now - this.openedAt < UI.inputGuard * 1000) return;
+    if (!net.players().some((p) => p.id === id)) return;
+    if (this.ready.has(id)) {
+      this.ready.delete(id);
+      sfx.descoped();
+    } else {
+      this.ready.add(id);
+      sfx.spawn();
+    }
+    this.checkReady();
+    this.refresh();
+  }
+
+  /** Starts the countdown when 2+ agents are all ready; stops it as soon as that is no longer true. */
+  private checkReady(): void {
+    const players = net.players();
+    const all = players.length >= 2 && players.every((p) => this.ready.has(p.id));
+    if (all && this.countdownAt === null) {
+      this.countdownAt = this.time.now;
+      this.lastCountdown = 0;
+    } else if (!all && this.countdownAt !== null) {
+      this.countdownAt = null;
+      this.tweens.killTweensOf(this.vsText);
+      this.vsText.setText('VS').setColor('#ffffff').setScale(1);
+      sfx.descoped();
+    }
+  }
+
+  /** Top-right button (click or S) that opens today's scoreboard. */
+  private drawScoreboardButton(): void {
+    const open = (): void => {
+      if (this.starting || this.countdownAt !== null) return;
+      this.starting = true;
+      this.scene.start(SCENES.scoreboard, {});
+    };
+    const label = this.add
+      .text(1250, 30, '🏆 Scoreboard  [S]', { fontFamily: SANS, fontSize: '16px', fontStyle: 'bold', color: '#ffffff' })
+      .setOrigin(1, 0.5);
+    const bg = this.add.graphics();
+    const draw = (hover: boolean): void => {
+      bg.clear();
+      bg.fillStyle(hover ? 0x3574f0 : 0x2b2d30, 0.9);
+      bg.fillRoundedRect(label.x - label.width - 14, 12, label.width + 28, 36, 8);
+      bg.lineStyle(1, 0x5a5d63, 1);
+      bg.strokeRoundedRect(label.x - label.width - 14, 12, label.width + 28, 36, 8);
+    };
+    draw(false);
+    label.setDepth(1);
+    const hit = this.add
+      .zone(label.x - label.width / 2, 30, label.width + 28, 36)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerover', () => draw(true))
+      .on('pointerout', () => draw(false))
+      .on('pointerdown', open);
+    void hit;
+    this.input.keyboard?.on('keydown-S', open);
+  }
+
+  /** SPACE: the host starts right away (keyboard play, or to skip waiting). */
   private requestStart(): void {
     if (this.time.now - this.openedAt < UI.inputGuard * 1000) return;
     this.startRound();
@@ -166,22 +257,45 @@ export class LobbyScene extends Phaser.Scene {
 
   // ---------- static parts ----------
 
+  /** Flat dark surface (JetBrains style) with the team colors only as soft glows and a thin diagonal seam. */
   private drawBackground(): void {
-    const g = this.add.graphics();
-    const W = 1280;
-    const H = 720;
-    g.fillStyle(THEME[1].bg, 1);
-    g.fillRect(0, 0, W, H);
-    g.fillStyle(THEME[0].bg, 1);
-    g.fillPoints(
-      [
-        new Phaser.Math.Vector2(0, 0),
-        new Phaser.Math.Vector2(L.splitTop, 0),
-        new Phaser.Math.Vector2(L.splitBottom, H),
-        new Phaser.Math.Vector2(0, H),
-      ],
-      true,
-    );
+    const key = 'lobby-bg';
+    if (!this.textures.exists(key)) {
+      const W = 1280;
+      const H = 720;
+      const tex = this.textures.createCanvas(key, W, H);
+      if (tex) {
+        const ctx = tex.getContext();
+        ctx.fillStyle = '#18191c';
+        ctx.fillRect(0, 0, W, H);
+        const glow = (x: number, color: string): void => {
+          const c = Phaser.Display.Color.HexStringToColor(color);
+          const g = ctx.createRadialGradient(x, H * 0.55, 0, x, H * 0.55, W * 0.6);
+          g.addColorStop(0, `rgba(${c.red}, ${c.green}, ${c.blue}, 0.3)`);
+          g.addColorStop(1, `rgba(${c.red}, ${c.green}, ${c.blue}, 0)`);
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, W, H);
+        };
+        glow(0, THEME[0].glow);
+        glow(W, THEME[1].glow);
+        // faint dot grid
+        ctx.fillStyle = 'rgba(255,255,255,0.045)';
+        for (let x = 20; x < W; x += 40) for (let y = 20; y < H; y += 40) ctx.fillRect(x, y, 1.5, 1.5);
+        // thin diagonal seam (keeps the "versus" energy)
+        const seam = ctx.createLinearGradient(L.splitTop, 0, L.splitBottom, H);
+        seam.addColorStop(0, 'rgba(255,255,255,0)');
+        seam.addColorStop(0.5, 'rgba(255,255,255,0.18)');
+        seam.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.strokeStyle = seam;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(L.splitTop, 0);
+        ctx.lineTo(L.splitBottom, H);
+        ctx.stroke();
+        tex.refresh();
+      }
+    }
+    this.add.image(0, 0, key).setOrigin(0);
   }
 
   /** "AIR ARENA" logo: team-colored gradient, glow, shine sweep, side rules, drop-in and slow breathing. */
@@ -250,9 +364,14 @@ export class LobbyScene extends Phaser.Scene {
   // ---------- player cards ----------
 
   private drawCards(): void {
+    this.tweens.killTweensOf(this.cardLayer.list);
     this.cardLayer.removeAll(true);
+    this.emptyPulse = [];
     const players = net.players();
     const offline = net.status !== 'online';
+    for (const p of players) if (!this.shownSlots.has(p.id)) this.joinedAt.set(p.id, this.time.now);
+    this.shownSlots = new Set(players.map((p) => p.id));
+    const POP = 450;
 
     for (let slot = 1; slot <= MAX_PLAYERS; slot++) {
       const team = teamFor(slot);
@@ -264,14 +383,21 @@ export class LobbyScene extends Phaser.Scene {
       const player = players.find((p) => p.id === slot);
       const character = characterFor(slot).name;
 
+      // IDE panel card: dark gray, thin border, team color only as a strip on the outer edge.
       const g = this.add.graphics();
       if (player) {
-        g.fillStyle(theme.fill, 0.9);
-        g.fillRoundedRect(x, y, L.card.width, L.card.height, 14);
-        g.lineStyle(2.5, theme.border, 1);
-        g.strokeRoundedRect(x, y, L.card.width, L.card.height, 14);
+        const isReady = this.ready.has(slot);
+        g.fillStyle(PANEL.card, 0.96);
+        g.fillRoundedRect(x, y, L.card.width, L.card.height, 10);
+        g.lineStyle(isReady ? 2 : 1, isReady ? PANEL.ready : PANEL.border, 1);
+        g.strokeRoundedRect(x, y, L.card.width, L.card.height, 10);
+        g.fillStyle(theme.border, 1);
+        g.fillRect(right ? x + L.card.width - 5 : x, y + 12, 5, L.card.height - 24);
       } else {
-        dashedRoundedRect(g, x, y, L.card.width, L.card.height, 14, theme.border, 0.45);
+        g.fillStyle(PANEL.bg, 0.55);
+        g.fillRoundedRect(x, y, L.card.width, L.card.height, 10);
+        dashedRoundedRect(g, x, y, L.card.width, L.card.height, 10, PANEL.empty, 0.7);
+        this.emptyPulse.push(g);
       }
 
       const ax = right ? x + L.card.width - 62 : x + 62;
@@ -281,7 +407,7 @@ export class LobbyScene extends Phaser.Scene {
       if (!player) {
         // dim the character until someone takes the slot
         const dim = this.add.graphics();
-        dim.fillStyle(theme.bg, 0.65);
+        dim.fillStyle(PANEL.bg, 0.6);
         dim.fillCircle(ax, cy, L.card.avatar + 3);
         parts.push(dim);
       }
@@ -297,12 +423,40 @@ export class LobbyScene extends Phaser.Scene {
         })
         .setOrigin(origin, 0.5);
       const sub = this.add
-        .text(tx, cy + 18, player ? `${character} · ready` : offline && slot > 2 ? `${character} · needs the server` : character, {
-          fontFamily: SANS,
-          fontSize: '15px',
-          color: player ? '#dfe1e5' : '#8c8f99',
-        })
+        .text(
+          tx,
+          cy + 18,
+          player
+            ? `${character} · ${this.ready.has(slot) ? '✓ READY' : 'press READY'}`
+            : offline && slot > 2
+              ? `${character} · needs the server`
+              : character,
+          {
+            fontFamily: SANS,
+            fontSize: '15px',
+            fontStyle: player && this.ready.has(slot) ? 'bold' : 'normal',
+            color: player ? (this.ready.has(slot) ? '#21D789' : '#dfe1e5') : '#8c8f99',
+          },
+        )
         .setOrigin(origin, 0.5);
+      if (!player) this.emptyPulse.push(name);
+      // A slot that was just taken pops in: drops from above with a bounce and a white flash.
+      // (A redraw during the pop continues it from where it was.)
+      const age = player ? this.time.now - (this.joinedAt.get(slot) ?? -Infinity) : Infinity;
+      if (age < POP) {
+        const left = POP - age;
+        const p = age / POP;
+        const slotBox = this.add.container(0, 0, [...parts, name, sub]);
+        this.cardLayer.add(slotBox);
+        slotBox.setY(-24 * (1 - p)).setAlpha(p);
+        this.tweens.add({ targets: slotBox, y: 0, alpha: 1, duration: left, ease: 'Back.Out' });
+        const flash = this.add.graphics();
+        flash.fillStyle(0xffffff, 0.8 * (1 - p));
+        flash.fillRoundedRect(x, y, L.card.width, L.card.height, 10);
+        this.cardLayer.add(flash);
+        this.tweens.add({ targets: flash, alpha: 0, duration: left });
+        continue;
+      }
       this.cardLayer.add([...parts, name, sub]);
     }
   }
@@ -402,12 +556,18 @@ export class LobbyScene extends Phaser.Scene {
   private drawBottom(): void {
     let pill: string;
     let pillColor = 0xffffff;
-    if (this.autoStartAt !== null) {
-      const s = Math.max(1, Math.ceil((this.autoStartAt - this.time.now) / 1000));
-      pill = `Starting in ${s}…`;
-      pillColor = 0xfcf84a;
+    const players = net.players();
+    if (this.countdownAt !== null) {
+      pill = 'Everyone ready!';
+      pillColor = 0x21d789;
+    } else if (players.length === 0) {
+      pill = 'SPACE to start';
+    } else if (players.length === 1) {
+      pill = 'Waiting for a 2nd agent';
     } else {
-      pill = net.players().length > 0 ? 'DASH or SPACE to start' : 'SPACE to start';
+      const r = players.filter((p) => this.ready.has(p.id)).length;
+      pill = `Ready ${r}/${players.length} · press READY`;
+      pillColor = 0xfcf84a;
     }
     const best = loadArenaBest();
     const info = `${SINGULARITY.round} s fight   ·   ${best ? `Best today: ${best.name} ${best.score} pts` : 'No rounds yet today'}`;

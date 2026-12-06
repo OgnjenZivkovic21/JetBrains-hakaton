@@ -4,15 +4,16 @@
  * committed is one point for the team. Both teams in the zone at once = merge conflict, nobody commits.
  * The zone has grip; everywhere else the balls slide a lot. Dashing into an enemy costs it HP and knocks tokens out of it
  * towards the attacker; the lower its HP, the more tokens fly and the bigger the knockback.
- * Hallucination fields stun whoever enters them, then heal. Movement slides a little.
+ * Hallucination fields stun whoever enters them (no healing). Movement slides a little.
  * Talks to UI / banter / net only through the event bus.
  */
 import Phaser from 'phaser';
 import { arenaAwards } from '../arenaAwards';
 import { Banter } from '../banter';
-import { drawArena } from '../game/Arena';
+import { ArenaField } from '../game/ArenaField';
 import { Agent, separateAgents } from '../game/Agent';
 import { AGENT, ARENA, COLORS, PASSIVES, SINGULARITY } from '../game/config';
+import { SpeechBubble } from '../ui/SpeechBubble';
 import { currentMatchup } from '../game/matchup';
 import { orbTexture } from '../ui/orb';
 import { bus } from '../game/events';
@@ -49,6 +50,9 @@ export class ArenaScene extends Phaser.Scene {
   private phase: Phase = 'kickoff';
   private clock = 0;
   private elapsed = 0;
+  /** This frame's dt, for render-only animation (ball look). */
+  private frameDt = 1 / 60;
+  private field!: ArenaField;
   private scores: [number, number] = [0, 0];
   private readonly touching = new Set<string>();
   private readonly lastState = new Map<AgentId, string>();
@@ -70,9 +74,17 @@ export class ArenaScene extends Phaser.Scene {
     this.scores = [0, 0];
     this.conflict = false;
 
-    drawArena(this);
     this.controls = new Controls(this, data.keyboard);
     this.pad = new CommitPad(this);
+    // Circuit-board pitch with data flowing into the commit zone.
+    this.field = new ArenaField(this, this.pad);
+    SpeechBubble.tuning = {
+      avoid: { x: this.pad.x, y: this.pad.y, r: this.pad.radius + S.bubbles.avoidMargin },
+      visible: S.bubbles.visible,
+    };
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      SpeechBubble.tuning = null;
+    });
     const avoid = [
       { x: this.pad.x, y: this.pad.y, dist: S.fields.minDistPad },
       ...[0, 1].map((t) => {
@@ -105,6 +117,7 @@ export class ArenaScene extends Phaser.Scene {
   update(_time: number, deltaMs: number): void {
     if (this.phase === 'over') return;
     const dt = Math.min(deltaMs / 1000, 0.05);
+    this.frameDt = dt;
     this.clock += dt;
 
     if (this.phase === 'kickoff') {
@@ -171,6 +184,7 @@ export class ArenaScene extends Phaser.Scene {
     const agent = new Agent(this, info, p.x, p.y);
     agent.vitals = true;
     agent.arena = true;
+    agent.useArenaText();
     agent.slide = S.movement.slide;
     agent.team = teamFor(info.id);
     agent.passive = PASSIVES[currentMatchup()[agent.team].key];
@@ -200,6 +214,7 @@ export class ArenaScene extends Phaser.Scene {
         attacker.dashVictims.add(victim.id);
         victim.hitImmunity = H.hitImmunity;
         victim.hp = Math.max(0, victim.hp - H.dashDamage);
+        victim.flash(0xff4d4d, S.ball.flash.hit);
         const missing = 1 - victim.hp / H.max;
 
         // The two fly apart: victim mostly along the contact normal (bent a bit with the dash),
@@ -292,7 +307,7 @@ export class ArenaScene extends Phaser.Scene {
     }
   }
 
-  /** Entered a hallucination field: stunned, shaking, healed afterwards. */
+  /** Entered a hallucination field: stunned and shaking (HP is not restored). */
   private stun(agent: Agent): void {
     agent.stunFor(S.fields.stun * (agent.passive?.stun ?? 1));
     agent.pvp.falls += 1;
@@ -301,8 +316,8 @@ export class ArenaScene extends Phaser.Scene {
     if (agent.pvp.falls >= S.secretWin.falls) this.endRound(agent);
   }
 
+  /** Stun over: a short immunity so the ball can walk away (hallucinations don't heal). */
   private recover(agent: Agent): void {
-    agent.hp = S.hp.max;
     agent.fieldImmune = S.fields.immunity;
   }
 
@@ -313,6 +328,7 @@ export class ArenaScene extends Phaser.Scene {
       done.delete(agent.id);
       this.depositing.set(agent.id, (this.depositing.get(agent.id) ?? 0) + amount);
       agent.stats.committed += amount;
+      agent.flash(0x21d789, S.ball.flash.commit);
       agent.pvp.committed += amount;
       this.scores[agent.team] += amount;
       bus.emit('teamScore', { scores: [this.scores[0], this.scores[1]], team: agent.team, points: amount, agentId: agent.id });
@@ -328,10 +344,11 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   private renderAll(): void {
+    this.field.update(this.frameDt);
     this.pad.render();
     this.fields.render();
     this.tokens.render();
-    for (const agent of this.agents) agent.render();
+    for (const agent of this.agents) agent.render(this.frameDt);
   }
 
   private emitAgentState(agent: Agent): void {

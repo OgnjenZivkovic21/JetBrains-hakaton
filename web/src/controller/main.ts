@@ -19,6 +19,7 @@ const INPUT_INTERVAL_MS = 50; // ~20 Hz
 const ACTION_PULSE_MS = 80; // how long `action` stays true for a tap
 const DASH_READY_PATTERN = [30, 40, 30]; // gentle "dash is back" confirmation
 const DASH_PATTERN = [100, 30, 100]; // strong buzz on dash
+const LOBBY_STATUS = 'Press READY when you are set. The round starts when everyone is ready.';
 const NAME_STORAGE_KEY = 'context-rush.name';
 const ROOM_CODE_LENGTH = 4;
 /** Close reason the server uses when the booth screen goes away (Sockets.kt). */
@@ -60,10 +61,13 @@ const dashLabel = byId('dash-label');
 const dashCooldown = byId('dash-cooldown');
 const statusLine = byId('status-line');
 const joystickZone = byId('joystick-zone');
+const joyGhost = byId('joy-ghost');
 
 let socket: WebSocket | null = null;
 let color: string = COLORS.slots[0];
 let phase: Phase = 'lobby';
+/** Pressed READY in this lobby (reset whenever the lobby starts again). */
+let iAmReady = false;
 let carried = 0;
 let maxContext: number = AGENT.contextLimit;
 let cooldownEnd = 0; // performance.now() timestamp; 0 = ready
@@ -160,7 +164,8 @@ function updateContext(): void {
 }
 
 function updateDashLabel(): void {
-  dashLabel.textContent = phase === 'lobby' ? 'START' : 'DASH';
+  dashLabel.textContent = phase === 'lobby' ? (iAmReady ? '✓ READY' : 'READY') : 'DASH';
+  dashBtn.classList.toggle('is-ready', phase === 'lobby' && iAmReady);
 }
 
 function setReadyVisual(ready: boolean): void {
@@ -226,7 +231,8 @@ function handleMessage(msg: ServerToPhone): void {
       saveName(name);
       show(joinScreen, false);
       show(controllerScreen, true);
-      updateStatus('Waiting for the round… (press DASH to start)');
+      iAmReady = false;
+      updateStatus(LOBBY_STATUS);
       updateContext();
       updateDashLabel();
       setupJoystick();
@@ -266,7 +272,9 @@ function applyPhase(): void {
   cooldownEnd = 0;
   setReadyVisual(true);
   if (phase === 'lobby') {
-    updateStatus('Waiting for the round… (press DASH to start)');
+    iAmReady = false;
+    updateDashLabel();
+    updateStatus(LOBBY_STATUS);
     dashBtn.classList.remove('disabled');
   } else if (phase === 'playing') {
     updateStatus('Go! Collect tokens and commit them!');
@@ -289,6 +297,9 @@ function setupJoystick(): void {
     color,
     size,
   });
+  // A resting joystick stays visible in the zone's center and hides while the real one is in use.
+  joystickZone.style.setProperty('--joy-size', `${size}px`);
+  joystick.on('start', () => joyGhost.classList.add('hidden'));
   joystick.on('move', (event) => {
     joyX = Math.max(-1, Math.min(1, event.data.vector.x));
     // nipplejs y is up-positive; the protocol wants down-positive.
@@ -297,6 +308,7 @@ function setupJoystick(): void {
   joystick.on('end', () => {
     joyX = 0;
     joyY = 0;
+    joyGhost.classList.remove('hidden');
   });
 }
 
@@ -416,7 +428,11 @@ function init(): void {
     e.preventDefault();
     unlockAudio();
     if (phase === 'lobby') {
-      sendActionPulse(); // host reads this as "start the round"
+      sendActionPulse(); // host reads this as "toggle ready"
+      iAmReady = !iAmReady;
+      updateDashLabel();
+      updateStatus(iAmReady ? 'Ready! Waiting for the other agents… (tap again to unready)' : LOBBY_STATUS);
+      vibrate(iAmReady ? 50 : [30, 40, 30]);
       return;
     }
     if (phase !== 'playing' || cooldownEnd > 0) return;

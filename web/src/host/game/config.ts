@@ -269,6 +269,8 @@ export const UI = {
   introStagger: 0.9,
   /** Distance of a speech bubble above the agent's edge. */
   bubbleGap: 10,
+  /** When a bubble flips under the ball: distance from the ball's edge (clears the name label). */
+  bubbleBelow: 30,
 } as const;
 
 export const FX = {
@@ -343,6 +345,19 @@ export const SINGULARITY = {
     slide: 14,
     /** Committed tokens fly to the team score as orbs: flight time (s), random extra, stagger per orb, arc height. */
     orbs: { flight: 0.6, jitter: 0.15, stagger: 0.035, arc: 120 },
+    /** Look of the zone: halo, rotating rings (rad/s), git-graph nodes on the ring, rising commit hashes, shockwaves. */
+    look: {
+      halo: 28,
+      ringSpin: 0.15,
+      /** Spin multiplier while someone commits. */
+      commitSpin: 3,
+      nodes: 5,
+      hashes: 4,
+      hashRise: 60,
+      hashEvery: 0.4,
+      shockSpeed: 200,
+      shockEvery: 0.35,
+    },
   },
   /** Movement with inertia ("move and slide"): velocity eases towards the joystick target at this rate (1/s). Lower = more slippery. */
   movement: {
@@ -387,7 +402,7 @@ export const SINGULARITY = {
     busyBounce: 520,
     /** ...and can't be caught again for this long (so the bounce isn't repeated every frame). */
     busyImmunity: 0.4,
-    /** After the stun the agent is healed and cannot be stunned by a field again for this long. */
+    /** After the stun the agent cannot be stunned by a field again for this long (HP is not restored). */
     immunity: 2,
     minDistPad: 230,
     /** Seconds the stunned ball shakes and its shake amplitude in px. */
@@ -413,6 +428,38 @@ export const SINGULARITY = {
       noise: 14,
     },
   },
+  /** Result screen: card size, MVP confetti. */
+  results: {
+    card: { width: 204, height: 262, gap: 8, y: 282 },
+    confetti: 70,
+  },
+  /** Speech bubbles in the arena: shorter on screen; never drawn over the commit zone (+ margin px). */
+  bubbles: { visible: 1.6, avoidMargin: 10 },
+  /** HUD: feed text size, tug-of-war bar under the clock, last-seconds alarm. */
+  hud: {
+    feedSize: 19,
+    feedLine: 28,
+    bar: { width: 300, height: 6, y: 50 },
+    /** Seconds left when the clock turns red, pulses each second and ticks. */
+    finalSeconds: 10,
+    /** Red screen-edge glow: merge conflict and the final seconds. */
+    edgeGlow: 26,
+  },
+  /** Arena background: base color, team tint strength, trace color, data pulses, vignette darkness. */
+  field: { base: '#131417', teamTint: 0.13, trace: 'rgba(120, 140, 170, 0.22)', pulsesPerTrace: 2, pulseSpeed: 110, vignette: 0.55 },
+  /** Ball look (arena only): ground shadow, team glow, carried tokens in orbit, dash trail, gloss, flashes. */
+  ball: {
+    shadow: { alpha: 0.4, width: 1.7, height: 0.42, y: 0.95 },
+    glow: { width: 7, alpha: 0.32 },
+    orbit: { max: 24, gap: 11, dot: 2.6, speed: 1.4 },
+    trail: { life: 0.2, alpha: 0.4 },
+    gloss: { alpha: 0.4 },
+    flash: { hit: 0.3, commit: 0.25 },
+  },
+  /** Scoreboard: rounds kept per day, rows shown, seconds on screen after a round. */
+  board: { keep: 50, rows: 7, afterRound: 10 },
+  /** Lobby: everyone presses READY on the phone, then this countdown (s) runs; a new join cancels it. */
+  readyCountdown: 3,
   /** Secret ending: a ball that hallucinates this many times ends the round, "Developer defeated", its team wins. */
   secretWin: { falls: 10 },
   /** Stunned (hallucinating) ball: RGB split px, glitch bars, burst rhythm, orbiting noise pixels. */
@@ -431,9 +478,12 @@ export const SINGULARITY = {
     idleAlpha: 0.3,
   },
   vitals: {
-    barWidth: 56,
-    barHeight: 6,
+    barWidth: 64,
+    barHeight: 7,
     gap: 10,
+    /** Booth-TV readable text (px): name under the ball, token count next to the HP bar. */
+    nameSize: 20,
+    tokenSize: 19,
     /** Token count turns this color when carrying at least `highlight` tokens. */
     highlight: 10,
   },

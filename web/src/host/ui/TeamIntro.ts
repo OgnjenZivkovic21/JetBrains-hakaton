@@ -104,7 +104,7 @@ export class TeamIntro {
 }
 
 /** Background from the two logos' palettes: diagonal split, linear gradients, glow behind each logo. */
-function makeBackground(scene: Phaser.Scene, teams: readonly [Ide, Ide]): string {
+export function makeBackground(scene: Phaser.Scene, teams: readonly [Ide, Ide]): string {
   const key = `intro-bg-${teams[0].key}-${teams[1].key}`;
   if (scene.textures.exists(key)) return key;
   const W = ARENA.width;

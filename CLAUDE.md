@@ -268,7 +268,7 @@ All messages are JSON objects with a `type` field. `web/src/shared/protocol.ts` 
 | server → phone | `game_state` | `phase` (`lobby` / `playing` / `result`), `score?`, `award?` | Phase changes: on join (`lobby`), `start` → `playing`, `end` → `result` with that player's score and award, `lobby` → `lobby` |
 | server → phone | `player_state` / `player_event` | same as above, without `player` | Forwarded to that player's phone only |
 
-Phone `action: true` while in the lobby means "start the round" (the host decides).
+Phone `action: true` while in the lobby means "start the round" (the host decides). On `exp/singularity` it toggles "READY" (press again to unready): the round starts with a 3 s countdown once 2+ joined players are all ready, and a new join cancels the countdown.
 
 ## 7. Game event bus (host)
 

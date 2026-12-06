@@ -68,6 +68,8 @@ export const SCENES = {
   /** Singularity mode (experiment). */
   arena: 'Arena',
   arenaResult: 'ArenaResult',
+  /** Today's scoreboard: after the result screen, and from the lobby. */
+  scoreboard: 'Scoreboard',
 } as const;
 
 /** Data passed from LobbyScene to GameScene via scene.start(SCENES.game, data). */

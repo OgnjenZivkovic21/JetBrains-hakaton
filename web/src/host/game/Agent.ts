@@ -52,6 +52,13 @@ export class Agent implements AgentView {
   fieldImmune = 0;
   /** Singularity mode body: fixed size and speed, bounces off edges. */
   arena = false;
+  /** Booth-TV text sizes for Singularity mode (bigger name, bold name). */
+  useArenaText(): void {
+    this.label.setFontSize(SINGULARITY.vitals.nameSize).setFontStyle('bold').setStroke('#1e1f22', 4);
+    this.status.setFontSize(SINGULARITY.vitals.tokenSize).setStroke('#1e1f22', 4);
+    this.redraw();
+  }
+
   /** Team passive from the team's IDE (Singularity mode). */
   passive: Passive | null = null;
   /** Inertia rate for "move and slide" (1/s); 0 = direct control (co-op game). */
@@ -84,6 +91,15 @@ export class Agent implements AgentView {
   /** Squash container rotation last frame, to keep the logo's own spin steady. */
   private lastSquashRot = 0;
   private readonly overlay: Phaser.GameObjects.Graphics;
+  /** Arena look: ground shadow (under the ball), gloss (over it), dash trail (world space). */
+  private readonly shadow: Phaser.GameObjects.Graphics;
+  private readonly gloss: Phaser.GameObjects.Graphics;
+  private readonly trail: Phaser.GameObjects.Graphics;
+  private trailPoints: { x: number; y: number; age: number }[] = [];
+  private clock = 0;
+  private flashColor = 0xffffff;
+  private flashTime = 0;
+  private flashDur = 1;
   private readonly label: Phaser.GameObjects.Text;
   private readonly status: Phaser.GameObjects.Text;
   private readonly stunText: Phaser.GameObjects.Text;
@@ -108,6 +124,9 @@ export class Agent implements AgentView {
 
     this.body = scene.add.graphics();
     this.overlay = scene.add.graphics();
+    this.shadow = scene.add.graphics();
+    this.gloss = scene.add.graphics();
+    this.trail = scene.add.graphics().setDepth(9);
     this.label = scene.add
       .text(0, 0, info.name, { fontFamily: 'monospace', fontSize: '14px', color: COLORS.text })
       .setOrigin(0.5, 0);
@@ -124,7 +143,7 @@ export class Agent implements AgentView {
       this.squash.add(this.icon);
     }
     this.root = scene.add
-      .container(x, y, [this.squash, this.overlay, this.label, this.status, this.stunText])
+      .container(x, y, [this.shadow, this.squash, this.gloss, this.overlay, this.label, this.status, this.stunText])
       .setDepth(10);
     this.redraw();
   }
@@ -366,8 +385,34 @@ export class Agent implements AgentView {
     }
   }
 
+  /** Short colored flash over the ball (arena: red when hit, green while committing). */
+  flash(color: number, seconds: number): void {
+    this.flashColor = color;
+    this.flashTime = seconds;
+    this.flashDur = seconds;
+  }
+
+  /** Arena look that lives outside the overlay: dash trail in world space, gloss, shadow. */
+  private renderArenaLook(dt: number, r: number): void {
+    const L = SINGULARITY.ball;
+    this.clock += dt;
+    this.flashTime = Math.max(0, this.flashTime - dt);
+    // Dash trail: fading copies of the ball along its path.
+    for (const p of this.trailPoints) p.age += dt;
+    this.trailPoints = this.trailPoints.filter((p) => p.age < L.trail.life);
+    if (this.dashing) this.trailPoints.push({ x: this.x, y: this.y, age: 0 });
+    const t = this.trail;
+    t.clear();
+    for (const p of this.trailPoints) {
+      const k = 1 - p.age / L.trail.life;
+      t.fillStyle(this.fill, L.trail.alpha * k);
+      t.fillCircle(p.x, p.y, r * (0.7 + 0.3 * k));
+    }
+  }
+
   /** Syncs the display objects with the model. Call once per frame. */
-  render(): void {
+  render(dt = 1 / 60): void {
+    if (this.arena) this.renderArenaLook(dt, this.radius);
     this.root.setPosition(this.x, this.y);
     if (this.radius !== this.drawnRadius) this.redraw();
     // Stretch and squish: scale along squishAngle, keep the area (the logo inside still spins).
@@ -416,6 +461,7 @@ export class Agent implements AgentView {
     }
 
     if (this.vitals) {
+      this.renderOrnaments(o, r);
       if (this.stun <= 0 && !this.held) this.renderAim(o, r);
       this.renderVitals(o, r);
       return;
@@ -431,7 +477,32 @@ export class Agent implements AgentView {
   }
 
   destroy(): void {
+    this.trail.destroy();
     this.root.destroy();
+  }
+
+  /** Arena: team glow ring, carried tokens orbiting the ball, hit / commit flash. */
+  private renderOrnaments(o: Phaser.GameObjects.Graphics, r: number): void {
+    const L = SINGULARITY.ball;
+    o.lineStyle(L.glow.width, this.fill, L.glow.alpha);
+    o.strokeCircle(0, 0, r + L.glow.width / 2);
+    if (this.flashTime > 0) {
+      const k = this.flashTime / this.flashDur;
+      o.fillStyle(this.flashColor, 0.5 * k);
+      o.fillCircle(0, 0, r);
+      o.lineStyle(3, this.flashColor, k);
+      o.strokeCircle(0, 0, r + 4 + (1 - k) * 14);
+    }
+    // One dot per carried token (up to max), evenly spread on a slowly turning orbit.
+    const n = Math.min(this.carried, L.orbit.max);
+    const orbit = r + L.orbit.gap;
+    for (let i = 0; i < n; i++) {
+      const a = this.clock * L.orbit.speed + (i / n) * Math.PI * 2;
+      o.fillStyle(0x7ff5ff, 0.25);
+      o.fillCircle(Math.cos(a) * orbit, Math.sin(a) * orbit, L.orbit.dot * 2);
+      o.fillStyle(0x7ff5ff, 1);
+      o.fillCircle(Math.cos(a) * orbit, Math.sin(a) * orbit, L.orbit.dot);
+    }
   }
 
   /** Triangle just outside the ball, pointing where the joystick points (faint when released). */
@@ -540,6 +611,18 @@ export class Agent implements AgentView {
       this.icon.setDisplaySize(size, size);
     } else {
       drawAvatar(g, this.avatar, 0, 0, r, this.fill);
+    }
+    // Arena: ground shadow and a glassy highlight (top-left crescent).
+    this.shadow.clear();
+    this.gloss.clear();
+    if (this.arena) {
+      const S = SINGULARITY.ball;
+      this.shadow.fillStyle(0x000000, S.shadow.alpha);
+      this.shadow.fillEllipse(0, r * S.shadow.y, r * S.shadow.width, r * S.shadow.height);
+      this.gloss.lineStyle(r * 0.1, 0xffffff, S.gloss.alpha);
+      this.gloss.beginPath();
+      this.gloss.arc(0, 0, r * 0.78, Math.PI * 1.08, Math.PI * 1.42);
+      this.gloss.strokePath();
     }
 
     this.label.setY(r + 4);

@@ -7,6 +7,7 @@ import { LobbyScene } from './scenes/LobbyScene';
 import { ResultScene } from './scenes/ResultScene';
 import { ArenaScene } from './scenes/ArenaScene';
 import { ArenaResultScene } from './scenes/ArenaResultScene';
+import { ScoreboardScene } from './scenes/ScoreboardScene';
 
 net.connect();
 
@@ -18,5 +19,5 @@ new Phaser.Game({
   backgroundColor: ARENA.background,
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   // Singularity branch: the lobby starts ArenaScene; GameScene (co-op) stays registered.
-  scene: [LobbyScene, GameScene, ResultScene, ArenaScene, ArenaResultScene],
+  scene: [LobbyScene, GameScene, ResultScene, ArenaScene, ArenaResultScene, ScoreboardScene],
 });

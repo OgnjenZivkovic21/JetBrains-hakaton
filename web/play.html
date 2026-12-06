@@ -139,6 +139,47 @@
         position: relative;
         min-width: 0;
       }
+      /* Resting joystick: always visible in the middle of the zone; the real (dynamic) one
+         appears under your thumb wherever you touch, and this one hides meanwhile. */
+      #joy-ghost {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: var(--joy-size, 130px);
+        height: var(--joy-size, 130px);
+        transform: translate(-50%, -50%);
+        border-radius: 50%;
+        border: 3px solid var(--agent-color);
+        background: color-mix(in srgb, var(--agent-color) 14%, transparent);
+        opacity: 0.55;
+        pointer-events: none;
+        transition: opacity 0.15s;
+      }
+      #joy-ghost::after {
+        content: '';
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 44%;
+        height: 44%;
+        transform: translate(-50%, -50%);
+        border-radius: 50%;
+        background: var(--agent-color);
+        opacity: 0.8;
+      }
+      #joy-ghost.hidden {
+        opacity: 0;
+      }
+      #joy-hint {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 10px;
+        text-align: center;
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.45);
+        pointer-events: none;
+      }
       #dash-zone {
         flex: 1 1 50%;
         position: relative;
@@ -168,6 +209,11 @@
       }
       #dash-btn.disabled {
         opacity: 0.35;
+      }
+      /* Lobby: READY pressed */
+      #dash-btn.is-ready {
+        background: #21d789;
+        box-shadow: 0 0 0 6px rgba(33, 215, 137, 0.35), 0 4px 16px rgba(0, 0, 0, 0.4);
       }
 
       /* Pac-man "cheese wheel" cooldown: a bite grows clockwise over the button. */
@@ -242,7 +288,10 @@
         <div id="context-bar"><div id="context-fill"></div></div>
       </header>
       <main id="pad">
-        <div id="joystick-zone"></div>
+        <div id="joystick-zone">
+          <div id="joy-ghost"></div>
+          <div id="joy-hint">touch anywhere here to move</div>
+        </div>
         <div id="dash-zone">
           <button id="dash-btn" type="button">
             <span id="dash-label">DASH</span>

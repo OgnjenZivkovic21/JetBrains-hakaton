@@ -641,7 +641,9 @@ export const SINGULARITY = {
    * Before the result: a glitchy "there is a secret ending, ask at the booth" screen, shown when the
    * round ended normally and the secret ending is on (admin panel). SPACE skips it after `skipAfter` s.
    */
-  teaser: { enabled: true, seconds: 6.5, skipAfter: 1.5 },
+  teaser: { enabled: false, seconds: 6.5, skipAfter: 1.5 },
+  /** Subtle line on the result screen (round without the secret ending): there is one, ask at the booth. */
+  secretHint: { y: 656, text: '🔒 psst… this game has secret endings. Ask the JetBrains team at the booth.' },
   /** Stunned (hallucinating) ball: RGB split px, glitch bars, burst rhythm, orbiting noise pixels. */
   stunGlitch: { split: 3, bars: 5, shift: 18, burstRate: 2, burstShare: 0.3, pixels: 6 },
   /** Team bases (spawn), as fractions of the play area: left and right side. */

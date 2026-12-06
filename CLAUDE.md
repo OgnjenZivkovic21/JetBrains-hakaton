@@ -65,12 +65,12 @@ All numbers below live in `web/src/host/game/config.ts` (mostly the `SINGULARITY
 
 - Glitchy "hallucination" fields appear over time (first at 4 s, then every 4 s, max 4, each lives 12 s, radius 77 px).
 - A ball that touches one is dragged to its center and **stunned for 1.4 s** (glitch effect, "HALLUCINATING"); the phone's joystick shakes and buzzes. Afterwards 2 s immunity. A busy field knocks other balls away.
-- **Secret ending:** a player who hallucinates 10 times ends the round: "DEVELOPER DEFEATED". When a round ends normally, a glitchy **teaser** (`TeaserScene`, ~6.5 s, SPACE skips) says the game has a locked secret ending and to **ask the JetBrains team at the booth** how to unlock it (a conversation starter); the phones show the same hint on their result screen. Skipped when the secret ending is off in the admin panel.
+- **Secret ending:** a player who hallucinates 10 times ends the round: "DEVELOPER DEFEATED". When a round ends normally, the result screen shows a subtle line that the game has secret endings and to **ask the JetBrains team at the booth** how to unlock it (a conversation starter); the phones show the same hint on their result screen. A full-screen glitch teaser (`TeaserScene`) also exists but is off (`SINGULARITY.teaser.enabled`).
 
 ### 2.7 Round flow
 
 ```
-LOBBY --all ready--> 3 2 1 --> DELEGATE (5 s) --> KICKOFF (team intro, 3 s) --> FIGHT (90 s) --> TEASER (6.5 s, no secret ending) --> RESULT (15 s) --> SCOREBOARD (10 s) --> LOBBY
+LOBBY --all ready--> 3 2 1 --> DELEGATE (5 s) --> KICKOFF (team intro, 3 s) --> FIGHT (90 s) --> RESULT (15 s) --> SCOREBOARD (10 s) --> LOBBY
 ```
 
 - **LOBBY:** title, QR code + URL, two team columns with player / bot cards, passives, "Best today", scoreboard button (S). Phones press **READY** (toggle). When at least one phone is there and every phone is ready, a 3-2-1 countdown starts; a new join or an unready cancels it. **SPACE** starts right away; with no phones it starts an **all-bot round** (keyboard players take over bot 1 / bot 2 by pressing their keys).

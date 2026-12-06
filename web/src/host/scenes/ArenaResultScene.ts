@@ -7,6 +7,7 @@ import { SCENES, type AgentResult, type RoundEndPayload } from '../game/types';
 import { saveArenaRound } from '../ui/arenaBest';
 import { sfx } from '../ui/Sound';
 import { music } from '../ui/Music';
+import { settings } from '../game/settings';
 import { addAvatar, avatarFor } from '../ui/avatars';
 import { currentMatchup, ideTexture, type Ide } from '../game/matchup';
 import { characterFor, TEAMS, teamFor } from '../../shared/characters';
@@ -129,12 +130,24 @@ export class ArenaResultScene extends Phaser.Scene {
     }
     this.drawAgents(data.agents, data.awards ?? {});
     this.drawQuote(data.agents);
+    if (!secret && settings.secretEnding) this.secretHint();
 
     this.countdownText = this.add.text(640, 690, '', { fontFamily: FONT, fontSize: '18px', color: COLORS.muted }).setOrigin(0.5);
     this.updateCountdown();
     this.input.keyboard?.on('keydown-SPACE', () => {
       if (this.time.now - this.openedAt >= UI.inputGuard * 1000) this.backToLobby();
     });
+  }
+
+  /** Subtle nudge: the game has a secret ending, the JetBrains team at the booth knows how to unlock it. */
+  private secretHint(): void {
+    const H = SINGULARITY.secretHint;
+    const hint = this.add
+      .text(640, H.y, H.text, { fontFamily: FONT, fontSize: '16px', color: '#ff8bea' })
+      .setOrigin(0.5)
+      .setAlpha(0);
+    this.tweens.add({ targets: hint, alpha: 0.85, duration: 600, delay: 1800 });
+    this.tweens.add({ targets: hint, alpha: 0.45, duration: 1400, delay: 2400, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
   }
 
   update(_time: number, deltaMs: number): void {

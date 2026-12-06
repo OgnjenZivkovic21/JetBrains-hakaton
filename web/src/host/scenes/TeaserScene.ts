@@ -22,7 +22,7 @@ const CYAN = '#3ff2ff';
 const LINES: { at: number; text: string; color: string }[] = [
   { at: 0.15, text: '> analyzing round...', color: '#8c8f96' },
   { at: 0.55, text: '> scanning agent logs...', color: '#8c8f96' },
-  { at: 0.95, text: '> anomaly found: 1 hidden ending (locked)', color: MAGENTA },
+  { at: 0.95, text: '> anomaly found: hidden endings (locked)', color: MAGENTA },
 ];
 
 export class TeaserScene extends Phaser.Scene {
@@ -62,9 +62,9 @@ export class TeaserScene extends Phaser.Scene {
 
     // big RGB-split title
     const style = { fontFamily: FONT, fontSize: '92px', fontStyle: 'bold' };
-    const red = this.add.text(W / 2, 300, 'SECRET ENDING', { ...style, color: MAGENTA }).setOrigin(0.5).setAlpha(0);
-    const cyan = this.add.text(W / 2, 300, 'SECRET ENDING', { ...style, color: CYAN }).setOrigin(0.5).setAlpha(0);
-    const white = this.add.text(W / 2, 300, 'SECRET ENDING', { ...style, color: '#ffffff' }).setOrigin(0.5).setAlpha(0);
+    const red = this.add.text(W / 2, 300, 'SECRET ENDINGS', { ...style, color: MAGENTA }).setOrigin(0.5).setAlpha(0);
+    const cyan = this.add.text(W / 2, 300, 'SECRET ENDINGS', { ...style, color: CYAN }).setOrigin(0.5).setAlpha(0);
+    const white = this.add.text(W / 2, 300, 'SECRET ENDINGS', { ...style, color: '#ffffff' }).setOrigin(0.5).setAlpha(0);
     red.setBlendMode(Phaser.BlendModes.ADD);
     cyan.setBlendMode(Phaser.BlendModes.ADD);
     this.titles = [red, cyan, white];
@@ -85,7 +85,7 @@ export class TeaserScene extends Phaser.Scene {
     });
 
     const sub = this.add
-      .text(W / 2, 508, 'This game has a hidden ending. Nobody unlocked it this round.', {
+      .text(W / 2, 508, 'This game has hidden endings. Nobody unlocked one this round.', {
         fontFamily: FONT,
         fontSize: '24px',
         color: '#dfe1e5',
@@ -102,7 +102,7 @@ export class TeaserScene extends Phaser.Scene {
     const logo = this.textures.exists(LOGO_KEY) ? this.add.image(-400, 0, LOGO_KEY) : null;
     if (logo) logo.setScale(56 / Math.max(logo.width, logo.height));
     const ask = this.add
-      .text(logo ? 30 : 0, 0, 'Ask the JetBrains team at the booth how to unlock it', {
+      .text(logo ? 30 : 0, 0, 'Ask the JetBrains team at the booth how to unlock them', {
         fontFamily: FONT,
         fontSize: '24px',
         fontStyle: 'bold',

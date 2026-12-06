@@ -265,7 +265,7 @@ All messages are JSON objects with a `type` field. `web/src/shared/protocol.ts` 
 | host → server | `start` | — | Kickoff begins |
 | host → server | `lobby` | — | Host is back in the lobby after the result screen |
 | host → server | `player_state` | `player`, `carried`, `max`, `dashReady` (bool) | When it changes, max 5 Hz per player |
-| host → server | `player_event` | `player`, `event` (`hit` / `commit` / `full` / `squash`) | For phone vibration |
+| host → server | `player_event` | `player`, `event` (`hit` / `commit` / `full` / `squash` / `stun`) | For phone vibration (`stun` on `exp/singularity`: hallucination, the phone shakes the joystick while it lasts) |
 | host → server | `end` | `scores` (`{"1": 34}` committed), `awards` (`{"1": "MVP Agent"}`) | Round ends |
 | server → phone | `game_state` | `phase` (`lobby` / `playing` / `result`), `score?`, `award?` | Phase changes: on join (`lobby`), `start` → `playing`, `end` → `result` with that player's score and award, `lobby` → `lobby` |
 | server → phone | `player_state` / `player_event` | same as above, without `player` | Forwarded to that player's phone only |

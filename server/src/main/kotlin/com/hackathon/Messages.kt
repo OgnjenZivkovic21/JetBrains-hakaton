@@ -32,6 +32,7 @@ enum class PlayerEventKind {
     @SerialName("commit") COMMIT,
     @SerialName("full") FULL,
     @SerialName("squash") SQUASH,
+    @SerialName("stun") STUN,
 }
 
 // ---------- host -> server ----------

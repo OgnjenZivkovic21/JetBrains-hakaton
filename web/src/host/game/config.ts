@@ -89,6 +89,8 @@ export const DASH = {
   speedMultiplier: 2.25,
   duration: 0.13,
   cooldown: 1,
+  /** Singularity: each dash's cooldown is cooldown ± up to this (s), so two players don't stay in sync. */
+  cooldownJitter: 0.15,
 } as const;
 
 /**
@@ -310,6 +312,8 @@ export const SINGULARITY = {
     dashDamage: 20,
     /** Short immunity after taking a dash hit, so one dash hits once. */
     hitImmunity: 0.35,
+    /** Out of combat (no dash hit dealt or taken) for `delay` s: HP regenerates at `rate` per second. */
+    regen: { delay: 3, rate: 36 },
   },
   knockback: {
     /** Knockback speed at full HP; grows to base * (1 + lowHpBonus) at 0 HP. */
@@ -473,10 +477,8 @@ export const SINGULARITY = {
   },
   /** Speech bubbles in the arena: shorter on screen; never drawn over the commit zone (+ margin px). */
   bubbles: { visible: 1.6, avoidMargin: 10 },
-  /** HUD: feed text size, tug-of-war bar under the clock, last-seconds alarm. */
+  /** HUD: tug-of-war bar under the clock, last-seconds alarm. */
   hud: {
-    feedSize: 19,
-    feedLine: 28,
     bar: { width: 300, height: 6, y: 50 },
     /** Seconds left when the clock turns red, pulses each second and ticks. */
     finalSeconds: 10,
@@ -533,15 +535,30 @@ export const SINGULARITY = {
     travelDashChance: 0.05,
   },
   /**
-   * Broadcast camera (like football games): normal size (zoom 1) while the balls are close together,
+   * Broadcast camera (like football games): zooms in up to `maxZoom` when all balls are in one spot,
    * zooming out (everything smaller, more room) as they spread, down to the whole arena. HUD stays fixed.
    */
-  camera: { margin: 320, zoomLerp: 2.2, panLerp: 3.5, hudDepth: 999 },
+  camera: { margin: 320, maxZoom: 1.25, zoomLerp: 2.2, panLerp: 3.5, hudDepth: 999 },
   /**
    * The arena is wider than the screen: zoom 1 (normal size) when the balls are close together,
    * down to ARENA.width / width (whole arena) when they spread out. Height follows the screen ratio.
    */
-  world: { width: 1840, tokens: 55 },
+  world: { width: 1564, tokens: 40 },
+  /**
+   * Game feel. hitStop: freeze on a dash hit (s); shake: camera shake per hit (ms, base + per token
+   * knocked out, intensity). commitPitch: semitones up per committed token in a row (reset after
+   * `streakGap` s, capped at `maxSteps`). task: bonus points for finishing a commit task + banner time.
+   * finale: the last `at` s run at `slow` speed while the camera zooms on the commit zone.
+   * popups: floating "+1" / "−6" / "+12" numbers (font px, rise px, time s).
+   */
+  juice: {
+    hitStop: 0.07,
+    shake: { base: 110, perToken: 12, max: 260, intensity: 0.006 },
+    commitPitch: { semitone: 1, maxSteps: 24, streakGap: 0.45 },
+    task: { bonus: 5, banner: 1.4, confetti: 90 },
+    finale: { at: 1, slow: 0.3, zoom: 1.45 },
+    popups: { pickup: 20, hit: 34, commit: 36, rise: 60, time: 0.8 },
+  },
   /** Ball look (arena only): ground shadow, team glow, carried tokens in orbit, dash trail, gloss, flashes. */
   ball: {
     /** Team-colored border of the ball: this many times the normal ring width. */

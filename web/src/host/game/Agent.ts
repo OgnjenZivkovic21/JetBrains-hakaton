@@ -27,6 +27,8 @@ export class Agent implements AgentView {
 
   /** Seconds until dash is ready again (0 = ready). */
   dashCooldown = 0;
+  /** Cooldown this dash started with (random per dash in the arena), for the cooldown ring. */
+  private dashCooldownTotal: number = DASH.cooldown;
   /** Seconds of dash left (0 = not dashing). */
   dashTime = 0;
   /** Seconds of invulnerability left after a hit. */
@@ -37,6 +39,8 @@ export class Agent implements AgentView {
   vitals = false;
   team: 0 | 1 = 0;
   hp: number = SINGULARITY.hp.max;
+  /** Seconds since this agent last dealt or took a dash hit (HP regenerates after hp.regen.delay). */
+  outOfCombat = 0;
   /** Knockback velocity (px/s), decays every frame. */
   knockX = 0;
   knockY = 0;
@@ -192,7 +196,9 @@ export class Agent implements AgentView {
       this.dashY = this.faceY;
     }
     this.dashTime = DASH.duration;
-    this.dashCooldown = DASH.cooldown;
+    // Arena: a little random cooldown (1 s ± 0.15 s) so two players don't keep dashing in sync.
+    this.dashCooldown = DASH.cooldown + (this.arena ? (Math.random() * 2 - 1) * DASH.cooldownJitter : 0);
+    this.dashCooldownTotal = this.dashCooldown;
     this.dashVictims.clear();
     return true;
   }
@@ -597,7 +603,7 @@ export class Agent implements AgentView {
 
   /** Cooldown progress 0..1 (1 = ready), for the cooldown ring. */
   get dashCharge(): number {
-    return 1 - this.dashCooldown / DASH.cooldown;
+    return Phaser.Math.Clamp(1 - this.dashCooldown / this.dashCooldownTotal, 0, 1);
   }
 
   private redraw(): void {

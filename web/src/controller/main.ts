@@ -9,7 +9,7 @@
  * and numbers from host/game/config.ts.
  */
 import nipplejs from 'nipplejs';
-import { COLORS, DASH } from '../host/game/config';
+import { COLORS, DASH, SINGULARITY } from '../host/game/config';
 import type { Phase, PhoneToServer, ServerToPhone } from '../shared/protocol';
 import { parseMessage, wsUrl } from '../shared/socket';
 
@@ -266,8 +266,20 @@ function handleMessage(msg: ServerToPhone): void {
       else if (msg.event === 'commit') vibrate(50);
       else if (msg.event === 'full') vibrate([50, 50, 50]);
       else if (msg.event === 'squash') vibrate([40, 40]);
+      else if (msg.event === 'stun') shakeJoystick(SINGULARITY.fields.stun * 1000);
       break;
   }
+}
+
+/** Hallucinating: the joystick area shakes and the phone buzzes in pulses while the stun lasts. */
+let shakeTimer = 0;
+function shakeJoystick(ms: number): void {
+  joystickZone.classList.add('stunned');
+  window.clearTimeout(shakeTimer);
+  shakeTimer = window.setTimeout(() => joystickZone.classList.remove('stunned'), ms);
+  const pattern: number[] = [];
+  for (let t = 0; t < ms; t += 120) pattern.push(80, 40);
+  vibrate(pattern);
 }
 
 function applyPhase(): void {

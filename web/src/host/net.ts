@@ -182,6 +182,7 @@ class HostNet {
     bus.on('committed', ({ agentId }) => this.playerEvent(agentId, 'commit'));
     bus.on('contextFull', ({ agentId }) => this.playerEvent(agentId, 'full'));
     bus.on('squash', ({ agentId }) => this.playerEvent(agentId, 'squash'));
+    bus.on('fieldStun', ({ agentId }) => this.playerEvent(agentId, 'stun'));
   }
 
   private isPhone(agentId: AgentId): agentId is PlayerId {

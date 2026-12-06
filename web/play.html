@@ -147,6 +147,18 @@
       }
       /* Resting joystick: always visible in the middle of the zone; the real (dynamic) one
          appears under your thumb wherever you touch, and this one hides meanwhile. */
+      /* Hallucinating (stunned): the joystick area shakes and glitches. */
+      #joystick-zone.stunned {
+        animation: joy-shake 0.09s linear infinite;
+        background: repeating-linear-gradient(0deg, rgba(255, 43, 214, 0.1) 0 3px, rgba(43, 240, 255, 0.08) 3px 6px);
+      }
+      @keyframes joy-shake {
+        0% { transform: translate(0, 0); }
+        25% { transform: translate(-6px, 3px); }
+        50% { transform: translate(5px, -4px); }
+        75% { transform: translate(-3px, -3px); }
+        100% { transform: translate(0, 0); }
+      }
       #joy-ghost {
         position: absolute;
         left: 50%;

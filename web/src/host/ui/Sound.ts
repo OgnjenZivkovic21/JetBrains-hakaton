@@ -53,6 +53,16 @@ class Sfx {
     this.lastPickup = now;
     this.tone(880 + Math.random() * 120, 0.05, 'triangle', 0.25);
   }
+  /** One committed token landing on the score: each one in a row a semitone higher. */
+  commitTick(step: number): void {
+    this.tone(440 * Math.pow(2, step / 12), 0.07, 'triangle', 0.2);
+  }
+  /** Commit task done: a bright major chord with an octave on top. */
+  taskDone(): void {
+    [523, 659, 784].forEach((f) => this.tone(f, 0.5, 'triangle', 0.18));
+    this.tone(1047, 0.6, 'square', 0.12, 0.12);
+    this.tone(1319, 0.5, 'triangle', 0.14, 0.22);
+  }
   commit(): void {
     [523, 659, 784].forEach((f, i) => this.tone(f, 0.09, 'square', 0.18, i * 0.07));
   }

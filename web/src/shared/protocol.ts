@@ -7,7 +7,8 @@
  */
 
 export type Phase = 'lobby' | 'playing' | 'result';
-export type PlayerEventKind = 'hit' | 'commit' | 'full' | 'squash';
+/** `stun` (Singularity mode): fell into a hallucination, the phone shakes the joystick while it lasts. */
+export type PlayerEventKind = 'hit' | 'commit' | 'full' | 'squash' | 'stun';
 
 /** Player slot, 1..4. */
 export type PlayerId = 1 | 2 | 3 | 4 | 5 | 6;

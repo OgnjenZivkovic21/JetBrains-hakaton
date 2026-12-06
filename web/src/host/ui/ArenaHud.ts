@@ -1,12 +1,12 @@
 /*
  * Singularity mode HUD: team scores and clock on the top strip, kickoff countdown,
- * a small event feed on the right, merge-conflict banner and sounds. Driven by bus events only.
+ * merge-conflict banner and sounds. Driven by bus events only.
  */
 import Phaser from 'phaser';
 import { ARENA, SINGULARITY } from '../game/config';
 import { onScene } from '../game/events';
 import type { AgentId, AgentView } from '../game/types';
-import { characterFor, TEAMS, teamFor } from '../../shared/characters';
+import { TEAMS } from '../../shared/characters';
 import { sfx } from './Sound';
 import { TeamIntro } from './TeamIntro';
 import { orbTexture } from './orb';
@@ -14,7 +14,6 @@ import { currentMatchup } from '../game/matchup';
 
 const FONT = '"JetBrains Mono", "Fira Code", Consolas, monospace';
 const H = SINGULARITY.hud;
-const FEED = { x: ARENA.width - 24, y: ARENA.hudHeight + 12, line: H.feedLine, max: 5, ttl: 3.5 } as const;
 const TEAM_COLOR = TEAMS.map((t) => Phaser.Display.Color.HexStringToColor(t.color).color);
 
 export class ArenaHud {
@@ -22,7 +21,6 @@ export class ArenaHud {
   private readonly clock: Phaser.GameObjects.Text;
   private readonly center: Phaser.GameObjects.Text;
   private readonly conflictText: Phaser.GameObjects.Text;
-  private readonly feed: { text: Phaser.GameObjects.Text; ttl: number }[] = [];
   private lastCount = -1;
   /** Score shown in the HUD: grows when a committed orb lands, so it lags the real score a little. */
   private readonly shown: [number, number] = [0, 0];
@@ -127,15 +125,8 @@ export class ArenaHud {
         else this.landOrb(team);
       }
     });
-    onScene(scene, 'committed', ({ agentId, amount }) => {
-      sfx.commit();
-      this.push(`+${amount}  ${this.nameOf(agentId)} committed`, TEAMS[teamFor(agentId)].color);
-    });
-    onScene(scene, 'dashHit', ({ attacker, victim, spilled }) => {
-      sfx.squash();
-      const loot = spilled > 0 ? `  (−${spilled} tokens)` : '';
-      this.push(`${this.nameOf(attacker)} ⟶ ${this.nameOf(victim)}${loot}`, TEAMS[teamFor(attacker)].color);
-    });
+    onScene(scene, 'committed', () => sfx.commit());
+    onScene(scene, 'dashHit', () => sfx.squash());
     onScene(scene, 'mergeConflict', ({ active }) => {
       this.conflict = active;
       this.conflictText.setVisible(active);
@@ -145,18 +136,12 @@ export class ArenaHud {
         this.scene.tweens.add({ targets: this.conflictText, scale: { from: 1.4, to: 1 }, duration: 250, ease: 'Back.Out' });
       }
     });
-    onScene(scene, 'fieldStun', ({ agentId }) => {
-      sfx.hit();
-      this.push(`${this.nameOf(agentId)} is hallucinating`, '#c77dff');
-    });
+    onScene(scene, 'fieldStun', () => sfx.hit());
     onScene(scene, 'tokenPicked', () => sfx.pickup());
-    onScene(scene, 'commitTask', ({ name, need, done }) => {
-      if (done) {
-        sfx.spawn();
-        this.push(`✓ Shipped: ${name}! The commit zone moves`, '#21D789');
-      } else {
-        this.push(`New task: ${name} (${need} tokens)`, '#8ff0c4');
-      }
+    onScene(scene, 'commitTask', ({ done, team }) => {
+      if (!done) return;
+      sfx.taskDone();
+      this.celebrate(team ?? null);
     });
   }
 
@@ -192,19 +177,54 @@ export class ArenaHud {
     });
   }
 
+  /** Committed tokens landing in a row climb in pitch (reset after a short pause). */
+  private pitchStep = 0;
+  private lastLand = -Infinity;
+
   private landOrb(team: 0 | 1): void {
+    const P = SINGULARITY.juice.commitPitch;
+    const now = this.scene.time.now / 1000;
+    this.pitchStep = now - this.lastLand < P.streakGap ? Math.min(P.maxSteps, this.pitchStep + P.semitone) : 0;
+    this.lastLand = now;
+    sfx.commitTick(this.pitchStep);
     this.shown[team] += 1;
     const text = this.scores[team];
     text.setText(String(this.shown[team]));
     if (text.scale <= 1.05) this.scene.tweens.add({ targets: text, scale: { from: 1.3, to: 1 }, duration: 200, ease: 'Back.Out' });
   }
 
-  private nameOf(id: AgentId): string {
-    const agent = this.agentById(id);
-    if (!agent) return `#${id}`;
-    const character = characterFor(id).name;
-    return agent.name === character ? agent.name : `${agent.name} (${character})`;
+  /** Task done: a confetti burst in the finishing team's color. */
+  private celebrate(team: 0 | 1 | null): void {
+    const T = SINGULARITY.juice.task;
+    const y = ARENA.height * 0.36;
+    const key = 'confetti-bit';
+    if (!this.scene.textures.exists(key)) {
+      const g = this.scene.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 1);
+      g.fillRect(0, 0, 8, 4);
+      g.generateTexture(key, 8, 4);
+      g.destroy();
+    }
+    const tint = team === null ? [0x21d789, 0xffffff] : [TEAM_COLOR[team], 0xffffff, TEAM_COLOR[team], 0xfcf84a];
+    for (const x of [ARENA.width * 0.3, ARENA.width * 0.7]) {
+      const emitter = this.scene.add
+        .particles(x, y + 20, key, {
+          speed: { min: 200, max: 560 },
+          angle: { min: 210, max: 330 },
+          gravityY: 600,
+          lifespan: 1800,
+          rotate: { start: 0, end: 720 },
+          scale: { start: 1.3, end: 0.8 },
+          alpha: { start: 1, end: 0 },
+          tint,
+          emitting: false,
+        })
+        .setDepth(1003);
+      emitter.explode(T.confetti / 2);
+      this.scene.time.delayedCall(2200, () => emitter.destroy());
+    }
   }
+
 
   private onTimer(phase: 'kickoff' | 'sprint', remaining: number): void {
     if (phase === 'kickoff') {
@@ -226,7 +246,6 @@ export class ArenaHud {
     this.clock.setColor(last ? '#ff5c5c' : '#dfe1e5');
     if (last && !this.warned) {
       this.warned = true;
-      this.push(`${H.finalSeconds} seconds left!`, '#ff5c5c');
     }
     // Final seconds: the clock pulses and ticks once per second.
     if (last && s !== this.lastTick) {
@@ -236,20 +255,6 @@ export class ArenaHud {
     }
   }
 
-  private push(text: string, color: string): void {
-    const t = this.scene.add
-      .text(FEED.x, FEED.y, text, { fontFamily: FONT, fontSize: `${H.feedSize}px`, fontStyle: 'bold', color })
-      .setOrigin(1, 0)
-      .setDepth(1001)
-      .setStroke('#1e1f22', 5);
-    this.feed.unshift({ text: t, ttl: FEED.ttl });
-    while (this.feed.length > FEED.max) this.feed.pop()?.text.destroy();
-    this.layout();
-  }
-
-  private layout(): void {
-    this.feed.forEach((f, i) => f.text.setY(FEED.y + i * FEED.line));
-  }
 
   private update(dt: number): void {
     this.time += dt;
@@ -260,18 +265,6 @@ export class ArenaHud {
       this.conflictText.setAlpha(0.75 + 0.25 * k);
       this.conflictText.setX(ARENA.width / 2 + (Math.floor(this.time * 16) % 2 ? 2 : -2));
     }
-    let changed = false;
-    for (let i = this.feed.length - 1; i >= 0; i--) {
-      const f = this.feed[i];
-      f.ttl -= dt;
-      f.text.setAlpha(Math.min(1, f.ttl / 0.6));
-      if (f.ttl <= 0) {
-        f.text.destroy();
-        this.feed.splice(i, 1);
-        changed = true;
-      }
-    }
-    if (changed) this.layout();
   }
 
   /** Tug-of-war bar: pink grows from the left, blue from the right; eases towards the shown scores. */

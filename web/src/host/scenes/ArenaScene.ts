@@ -25,10 +25,12 @@ import { Tokens } from '../game/Tokens';
 import { SCENES, type AgentId, type AgentInfo, type GameStartData, type RoundEndPayload } from '../game/types';
 import { net } from '../net';
 import { ArenaHud } from '../ui/ArenaHud';
+import { Popups } from '../ui/Popups';
 import { teamFor } from '../../shared/characters';
 
 type Phase = 'kickoff' | 'fight' | 'over';
 const S = SINGULARITY;
+const J = SINGULARITY.juice;
 
 /** Spawn point of an agent: its team side, spread vertically by slot. */
 export function basePoint(id: AgentId): { x: number; y: number } {
@@ -59,6 +61,10 @@ export class ArenaScene extends Phaser.Scene {
   private readonly lastState = new Map<AgentId, string>();
   /** Tokens committed in the current visit to the zone, reported as one `committed` event. */
   private readonly depositing = new Map<AgentId, number>();
+  /** Seconds of hit-stop left (the game freezes for a moment on a dash hit). */
+  private hitStop = 0;
+  /** Last second of the round: slow motion and the camera zooms on the commit zone. */
+  private finale = false;
   /** Commit zone task: name, tokens committed into it, tokens needed. */
   private task = { name: '', done: 0, need: 1 };
   /** Task done: the zone moves at this round time (elapsed s), or null. */
@@ -82,6 +88,8 @@ export class ArenaScene extends Phaser.Scene {
     this.depositing.clear();
     this.bots.clear();
     this.moveAt = null;
+    this.hitStop = 0;
+    this.finale = false;
     this.phase = 'kickoff';
     this.clock = 0;
     this.elapsed = 0;
@@ -138,6 +146,7 @@ export class ArenaScene extends Phaser.Scene {
       (x, y) => this.worldToScreen(x, y),
     );
     new Banter(this, (id) => this.agentById(id), () => this.agents);
+    new Popups(this, (id) => this.agentById(id));
 
     if (data.keyboard) {
       // All-bot round (no phones): WASD / Shift takes over bot 1, arrows / Enter bot 2.
@@ -172,7 +181,7 @@ export class ArenaScene extends Phaser.Scene {
 
   update(_time: number, deltaMs: number): void {
     if (this.phase === 'over') return;
-    const dt = Math.min(deltaMs / 1000, 0.05);
+    let dt = Math.min(deltaMs / 1000, 0.05);
     this.frameDt = dt;
     this.clock += dt;
 
@@ -187,6 +196,18 @@ export class ArenaScene extends Phaser.Scene {
       this.phase = 'fight';
     }
 
+    // Hit-stop: everything holds still for a few frames after a dash hit.
+    if (this.hitStop > 0) {
+      this.hitStop -= dt;
+      this.renderAll();
+      return;
+    }
+    // Finale: the last second plays in slow motion.
+    if (S.round - this.elapsed <= J.finale.at) {
+      this.finale = true;
+      dt *= J.finale.slow;
+    }
+
     this.elapsed += dt;
     const remaining = Math.max(0, S.round - this.elapsed);
     bus.emit('timer', { phase: 'sprint', remaining });
@@ -196,6 +217,11 @@ export class ArenaScene extends Phaser.Scene {
       const input = bot ? bot.read(this.botWorld(remaining), dt) : this.controls.read(agent.id);
       const wasStunned = agent.stun > 0;
       agent.tick(dt);
+      // Out of combat for a while: HP slowly comes back.
+      agent.outOfCombat += dt;
+      if (agent.outOfCombat >= S.hp.regen.delay && agent.hp < S.hp.max) {
+        agent.hp = Math.min(S.hp.max, agent.hp + S.hp.regen.rate * dt);
+      }
       if (wasStunned && agent.stun <= 0) this.recover(agent);
       if (input.actionPressed && agent.stun <= 0 && !agent.held) agent.tryDash(input.dx, input.dy);
       // Grip inside the commit zone, ice everywhere else.
@@ -272,6 +298,8 @@ export class ArenaScene extends Phaser.Scene {
 
         attacker.dashVictims.add(victim.id);
         victim.hitImmunity = H.hitImmunity;
+        victim.outOfCombat = 0;
+        attacker.outOfCombat = 0;
         victim.hp = Math.max(0, victim.hp - H.dashDamage);
         victim.flash(0xff4d4d, S.ball.flash.hit);
         const missing = 1 - victim.hp / H.max;
@@ -301,8 +329,11 @@ export class ArenaScene extends Phaser.Scene {
         const spilled = this.spill(victim, missing);
         attacker.pvp.dashHits += 1;
         attacker.pvp.spilled += spilled;
-        this.cameras.main.shake(90, 0.004 + 0.006 * missing);
         bus.emit('dashHit', { attacker: attacker.id, victim: victim.id, hp: victim.hp, spilled });
+        // Game feel: freeze for a moment, then a camera kick that grows with the tokens knocked out.
+        this.hitStop = J.hitStop;
+        const sh = J.shake;
+        this.cameras.main.shake(Math.min(sh.max, sh.base + sh.perToken * spilled), sh.intensity);
         bus.emit('squash', { agentId: attacker.id });
         if (spilled > 0) bus.emit('hit', { agentId: victim.id, dropped: spilled });
       }
@@ -390,7 +421,7 @@ export class ArenaScene extends Phaser.Scene {
       agent.flash(0x21d789, S.ball.flash.commit);
       agent.pvp.committed += amount;
       this.scores[agent.team] += amount;
-      this.progressTask(amount);
+      this.progressTask(amount, agent);
       bus.emit('teamScore', { scores: [this.scores[0], this.scores[1]], team: agent.team, points: amount, agentId: agent.id });
     }
     // Agents that stopped depositing this frame report the whole visit once (banter, phone buzz, feed).
@@ -419,7 +450,7 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   /** Committed tokens (any team) count toward the task; when it is done the zone's next spot is announced. */
-  private progressTask(amount: number): void {
+  private progressTask(amount: number, agent: Agent): void {
     if (this.moveAt !== null) return;
     this.task.done += amount;
     this.pad.setTask(this.task.name, this.task.done, this.task.need);
@@ -427,7 +458,11 @@ export class ArenaScene extends Phaser.Scene {
     this.moveAt = this.elapsed + S.pad.move.warn;
     this.nextSpot = this.pickPadSpot();
     this.pad.announce(this.nextSpot.x, this.nextSpot.y);
-    bus.emit('commitTask', { name: this.task.name, need: this.task.need, done: true });
+    // The team that closes the task gets bonus points (they fly from the finisher like commits).
+    const bonus = J.task.bonus;
+    this.scores[agent.team] += bonus;
+    bus.emit('commitTask', { name: this.task.name, need: this.task.need, done: true, team: agent.team, agentId: agent.id });
+    bus.emit('teamScore', { scores: [this.scores[0], this.scores[1]], team: agent.team, points: bonus, agentId: agent.id });
   }
 
   /** Task done: after the announcement the zone moves and gets a new task. */
@@ -511,14 +546,17 @@ export class ArenaScene extends Phaser.Scene {
     // zoom 1 when they fit at normal size; less (zoomed out) as they spread, down to the whole arena
     const playH = ARENA.height - ARENA.hudHeight;
     const minZoom = ARENA.width / BOUNDS.width;
-    const want = Phaser.Math.Clamp(Math.min(ARENA.width / w, playH / h), minZoom, 1);
-    const zoom = cam.zoom + (want - cam.zoom) * Math.min(1, C.zoomLerp * dt);
+    let want = Phaser.Math.Clamp(Math.min(ARENA.width / w, playH / h), minZoom, C.maxZoom);
+    // finale: zoom on the commit zone
+    if (this.finale) want = J.finale.zoom;
+    const rate = this.finale ? C.zoomLerp * 2.5 : C.zoomLerp;
+    const zoom = cam.zoom + (want - cam.zoom) * Math.min(1, rate * dt);
     cam.setZoom(zoom);
-    // center on the players, keeping them in the part of the screen under the HUD strip
-    const cx = (minX + maxX) / 2;
-    const cy = (minY + maxY) / 2 - ARENA.hudHeight / (2 * zoom);
+    // center on the players (or the zone in the finale), keeping them under the HUD strip
+    const cx = this.finale ? this.pad.x : (minX + maxX) / 2;
+    const cy = (this.finale ? this.pad.y : (minY + maxY) / 2) - ARENA.hudHeight / (2 * zoom);
     const mid = cam.midPoint;
-    const k = Math.min(1, C.panLerp * dt);
+    const k = Math.min(1, (this.finale ? C.panLerp * 2.5 : C.panLerp) * dt);
     cam.centerOn(mid.x + (cx - mid.x) * k, mid.y + (cy - mid.y) * k);
   }
 

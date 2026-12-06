@@ -27,6 +27,9 @@ export class Tokens {
   private pulse = 0;
   /** Extra pickup range beyond the agent's radius (Singularity mode). */
   extraReach = 0;
+  /** Arena: draw tokens as "AI" chips of this core radius instead of plain dots (null = dots). */
+  chipRadius: number | null = null;
+  private readonly chips: Phaser.GameObjects.Image[] = [];
   /** Seconds the dropper can't pick its own dropped tokens back up (0 = anyone, anytime). */
   ownerLock: number = DROPPED.ownerLock;
 
@@ -34,7 +37,7 @@ export class Tokens {
    * @param blocked returns true where tokens must not spawn (e.g. inside the commit zone).
    */
   constructor(
-    scene: Phaser.Scene,
+    private readonly scene: Phaser.Scene,
     private readonly blocked: (x: number, y: number) => boolean,
   ) {
     this.gfx = scene.add.graphics().setDepth(5);
@@ -118,6 +121,10 @@ export class Tokens {
   render(): void {
     const g = this.gfx;
     g.clear();
+    if (this.chipRadius !== null) {
+      this.renderChips();
+      return;
+    }
     const glow = 0.25 + 0.1 * Math.sin(this.pulse * 4);
     for (const t of this.floor) {
       g.fillStyle(COLORS.token, glow);
@@ -135,6 +142,29 @@ export class Tokens {
       g.fillStyle(COLORS.droppedToken, alpha);
       g.fillCircle(x, y, TOKENS.radius);
     }
+  }
+
+  /** Arena look: one pooled "AI" chip image per token, cyan on the floor, orange when dropped. */
+  private renderChips(): void {
+    const key = chipTexture(this.scene);
+    const size = (this.chipRadius ?? TOKENS.radius) * (CHIP / CHIP_CORE);
+    const list: { x: number; y: number; tint: number; alpha: number }[] = [];
+    for (const t of this.floor) list.push({ x: t.x, y: t.y, tint: COLORS.token, alpha: 1 });
+    for (const t of this.dropped) {
+      const ttl = t.ttl ?? 0;
+      const { x, y } = this.shownAt(t);
+      list.push({ x, y, tint: COLORS.droppedToken, alpha: ttl < 2 && Math.floor(ttl * 8) % 2 === 0 ? 0.3 : 1 });
+    }
+    while (this.chips.length < list.length) this.chips.push(this.scene.add.image(0, 0, key).setDepth(5));
+    const bob = 1 + 0.06 * Math.sin(this.pulse * 4);
+    this.chips.forEach((chip, i) => {
+      const t = list[i];
+      if (!t) {
+        chip.setVisible(false);
+        return;
+      }
+      chip.setVisible(true).setPosition(t.x, t.y).setTint(t.tint).setAlpha(t.alpha).setDisplaySize(size * bob, size * bob);
+    });
   }
 
   /** Where a token is drawn: in flight it eases out from its start point (with a small hop). */
@@ -197,4 +227,32 @@ export class Tokens {
     }
     return best;
   }
+}
+
+/** Chip texture: soft glow ring + white core with dark "AI" letters (tinted per token). */
+const CHIP = 48;
+const CHIP_CORE = 15;
+function chipTexture(scene: Phaser.Scene): string {
+  const key = 'token-ai';
+  if (scene.textures.exists(key)) return key;
+  const tex = scene.textures.createCanvas(key, CHIP * 2, CHIP * 2);
+  if (!tex) return key;
+  const ctx = tex.getContext();
+  const c = CHIP;
+  const glow = ctx.createRadialGradient(c, c, CHIP_CORE * 2, c, c, c);
+  glow.addColorStop(0, 'rgba(255,255,255,0.35)');
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, c * 2, c * 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(c, c, CHIP_CORE * 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#12161c';
+  ctx.font = `800 ${CHIP_CORE * 1.55}px "Inter", "Segoe UI", system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('AI', c, c + 1.5);
+  tex.refresh();
+  return key;
 }

@@ -13,7 +13,7 @@ import { ideTexture, newMatchup, preloadIcons } from '../game/matchup';
 import { sfx } from '../ui/Sound';
 import { addAvatar, avatarFor } from '../ui/avatars';
 import { MAX_PLAYERS } from '../../shared/protocol';
-import { characterFor, teamFor } from '../../shared/characters';
+import { characterFor, shuffleCharacters, teamFor } from '../../shared/characters';
 
 const MONO = '"JetBrains Mono", "Fira Code", Consolas, monospace';
 const SANS = '"Space Grotesk", "Inter", "Segoe UI", system-ui, sans-serif';
@@ -95,6 +95,8 @@ export class LobbyScene extends Phaser.Scene {
     this.drawTitle();
     // A new random pair of IDE projects for every round.
     const teams = newMatchup();
+    // New random AI for every slot each lobby, so the same slot isn't always the same character.
+    shuffleCharacters();
     for (const team of [0, 1] as const) {
       const right = team === 1;
       const edge = right ? L.card.x[1] + L.card.width : L.card.x[0];

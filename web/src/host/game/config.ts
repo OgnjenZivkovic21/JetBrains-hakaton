@@ -297,6 +297,8 @@ export const SINGULARITY = {
   round: 60,
   result: 15,
   hp: {
+    /** A dash hits an enemy within this many px beyond touching (bigger = more forgiving hurtbox). */
+    dashReach: 16,
     max: 100,
     /** A dash hit removes a fifth of the max HP. HP never kills: it raises knockback and token spill. */
     dashDamage: 20,
@@ -340,11 +342,11 @@ export const SINGULARITY = {
     /** Center distance below the HUD strip. */
     yFromHud: 150,
     radius: 120,
-    drainRate: 14,
+    drainRate: 7,
     /** Much less slippery inside the zone (higher = more grip). */
     slide: 14,
     /** Committed tokens fly to the team score as orbs: flight time (s), random extra, stagger per orb, arc height. */
-    orbs: { flight: 0.6, jitter: 0.15, stagger: 0.035, arc: 120 },
+    orbs: { flight: 0.85, jitter: 0.2, stagger: 0.09, arc: 120 },
     /** Look of the zone: halo, rotating rings (rad/s), git-graph nodes on the ring, rising commit hashes, shockwaves. */
     look: {
       halo: 28,
@@ -447,6 +449,8 @@ export const SINGULARITY = {
   },
   /** Arena background: base color, team tint strength, trace color, data pulses, vignette darkness. */
   field: { base: '#131417', teamTint: 0.13, trace: 'rgba(120, 140, 170, 0.22)', pulsesPerTrace: 2, pulseSpeed: 110, vignette: 0.55 },
+  /** Arena tokens: drawn as "AI" chips of this core radius (px), tinted cyan (floor) / orange (dropped). */
+  tokenLook: { radius: 12 },
   /** Ball look (arena only): ground shadow, team glow, carried tokens in orbit, dash trail, gloss, flashes. */
   ball: {
     shadow: { alpha: 0.4, width: 1.7, height: 0.42, y: 0.95 },

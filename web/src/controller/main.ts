@@ -2,15 +2,14 @@
  * Phone controller (Role A), ported from the `relja` branch.
  *
  * Join screen -> controller screen with a dynamic joystick (left half) and a DASH button (right half)
- * with a "cheese wheel" cooldown, context counter, phase status line and vibration on game events.
+ * with a "cheese wheel" cooldown, phase status line and vibration on game events.
  * Room code comes from `?room=` or is typed in; after an unexpected disconnect the phone rejoins
  * the same room automatically for a while.
  * Adapted to this codebase: shared/protocol.ts types, shared/socket.ts helpers, nipplejs 1.x API,
  * and numbers from host/game/config.ts.
  */
 import nipplejs from 'nipplejs';
-import { characterFor } from '../shared/characters';
-import { AGENT, COLORS, DASH } from '../host/game/config';
+import { COLORS, DASH } from '../host/game/config';
 import type { Phase, PhoneToServer, ServerToPhone } from '../shared/protocol';
 import { parseMessage, wsUrl } from '../shared/socket';
 
@@ -54,8 +53,6 @@ const nameInput = byId<HTMLInputElement>('name-input');
 const joinBtn = byId<HTMLButtonElement>('join-btn');
 const joinError = byId('join-error');
 const playerLabel = byId('player-label');
-const contextLabel = byId('context-label');
-const contextFill = byId('context-fill');
 const dashBtn = byId<HTMLButtonElement>('dash-btn');
 const dashLabel = byId('dash-label');
 const dashCooldown = byId('dash-cooldown');
@@ -68,8 +65,6 @@ let color: string = COLORS.slots[0];
 let phase: Phase = 'lobby';
 /** Pressed READY in this lobby (reset whenever the lobby starts again). */
 let iAmReady = false;
-let carried = 0;
-let maxContext: number = AGENT.contextLimit;
 let cooldownEnd = 0; // performance.now() timestamp; 0 = ready
 let actionPressed = false;
 let joyX = 0;
@@ -157,11 +152,6 @@ function updateStatus(text: string): void {
   statusLine.textContent = text;
 }
 
-function updateContext(): void {
-  contextLabel.textContent = `Context ${carried}/${maxContext}`;
-  const pct = maxContext > 0 ? Math.min(100, (carried / maxContext) * 100) : 0;
-  contextFill.style.width = `${pct}%`;
-}
 
 function updateDashLabel(): void {
   dashLabel.textContent = phase === 'lobby' ? (iAmReady ? '✓ READY' : 'READY') : 'DASH';
@@ -227,13 +217,13 @@ function handleMessage(msg: ServerToPhone): void {
       setAgentColor(msg.color);
       // Singularity mode: the slot decides character and team.
       // The team (IDE project) is picked on the booth screen; the color bar shows the side.
-      playerLabel.textContent = `${characterFor(msg.player).name} · ${name}`;
+      // The character (AI) is shuffled per lobby on the booth screen, so the phone shows just the name.
+      playerLabel.textContent = name;
       saveName(name);
       show(joinScreen, false);
       show(controllerScreen, true);
       iAmReady = false;
       updateStatus(LOBBY_STATUS);
-      updateContext();
       updateDashLabel();
       setupJoystick();
       break;
@@ -252,11 +242,9 @@ function handleMessage(msg: ServerToPhone): void {
       applyPhase();
       break;
     case 'player_state':
-      carried = msg.carried;
-      maxContext = msg.max;
+      // The token count is shown on the booth screen (no context limit in Singularity mode).
       if (msg.dashReady) finishCooldown();
       else if (cooldownEnd === 0) startCooldown();
-      updateContext();
       break;
     case 'player_event':
       if (msg.event === 'hit') vibrate(200);

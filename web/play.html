@@ -115,19 +115,6 @@
         justify-content: space-between;
         font-size: 15px;
       }
-      #context-bar {
-        height: 7px;
-        border-radius: 4px;
-        background: rgba(0, 0, 0, 0.25);
-        overflow: hidden;
-      }
-      #context-fill {
-        height: 100%;
-        width: 0%;
-        background: #101012;
-        border-radius: 4px;
-        transition: width 0.2s ease;
-      }
 
       #pad {
         flex: 1;
@@ -247,9 +234,6 @@
         #topbar .row {
           font-size: 13px;
         }
-        #context-bar {
-          height: 6px;
-        }
         #status-line {
           padding: 8px 14px;
           font-size: 12px;
@@ -283,9 +267,7 @@
       <header id="topbar">
         <div class="row">
           <span id="player-label">P1 · Player</span>
-          <span id="context-label">Context 0/40</span>
         </div>
-        <div id="context-bar"><div id="context-fill"></div></div>
       </header>
       <main id="pad">
         <div id="joystick-zone">

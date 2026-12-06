@@ -95,6 +95,7 @@ export class ArenaScene extends Phaser.Scene {
     this.fields = new HallucinationFields(this, avoid);
     this.tokens = new Tokens(this, (x, y) => this.pad.blocks(x, y) || this.fields.blocks(x, y));
     this.tokens.extraReach = S.agent.pickupReach;
+    this.tokens.chipRadius = S.tokenLook.radius;
     // Knocked-out tokens are free for everyone, the owner included.
     this.tokens.ownerLock = 0;
     for (const info of data.agents) this.addAgent(info);
@@ -204,7 +205,7 @@ export class ArenaScene extends Phaser.Scene {
         const dx = victim.x - attacker.x;
         const dy = victim.y - attacker.y;
         const d = Math.hypot(dx, dy);
-        if (d > attacker.radius + victim.radius + 4) continue;
+        if (d > attacker.radius + victim.radius + S.hp.dashReach) continue;
         if (victim.team === attacker.team) {
           this.teammateBump(attacker, victim, dx, dy, d);
           continue;

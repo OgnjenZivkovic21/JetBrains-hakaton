@@ -17,8 +17,11 @@ const DEFAULTS: AdminSettings = {
 
 const LEVELS: readonly AdminSettings['hallucinations'][] = ['off', 'few', 'normal', 'chaos'];
 
-/** The live settings (read-only for everyone but updateSettings). */
-export const settings: AdminSettings = { ...DEFAULTS, ...validate(load()) };
+/**
+ * The live settings (read-only for everyone but updateSettings). The secret ending is not restored
+ * from storage: it is always on when the booth screen opens (an admin can still turn it off).
+ */
+export const settings: AdminSettings = { ...DEFAULTS, ...validate(load()), secretEnding: DEFAULTS.secretEnding };
 
 const listeners = new Set<(s: AdminSettings) => void>();
 

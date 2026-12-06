@@ -45,6 +45,16 @@ class Sfx {
     }
   }
 
+  /**
+   * Audio context and output for the music, once audio is unlocked (null before / while muted).
+   * The music has its own level (MUSIC), so it goes straight to the speakers, not through the
+   * effects' master volume; it stops scheduling notes while muted.
+   */
+  output(): { ctx: AudioContext; out: AudioNode } | null {
+    if (this.muted || !this.ensure() || !this.ctx || this.ctx.state !== 'running') return null;
+    return { ctx: this.ctx, out: this.ctx.destination };
+  }
+
   // ---------- effects ----------
 
   pickup(): void {

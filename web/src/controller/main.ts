@@ -401,7 +401,49 @@ function connect(room: string, name: string): void {
   };
 }
 
+/**
+ * iOS Safari ignores user-scalable=no: block double-tap and pinch zoom ourselves, and if the page
+ * still ends up zoomed in (e.g. after typing the name), snap it back to 1x.
+ */
+function preventZoom(): void {
+  // inputs and buttons have touch-action: manipulation (no double-tap zoom) and need their clicks
+  const isInput = (t: EventTarget | null): boolean =>
+    t instanceof HTMLInputElement || (t instanceof Element && t.closest('button') !== null);
+  let lastTouchEnd = 0;
+  document.addEventListener(
+    'touchend',
+    (e) => {
+      const now = Date.now();
+      if (now - lastTouchEnd < 350 && !isInput(e.target)) e.preventDefault();
+      lastTouchEnd = now;
+    },
+    { passive: false },
+  );
+  document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (e.touches.length > 1) e.preventDefault();
+    },
+    { passive: false },
+  );
+  for (const g of ['gesturestart', 'gesturechange', 'gestureend']) {
+    document.addEventListener(g, (e) => e.preventDefault(), { passive: false });
+  }
+  // Already zoomed: rewriting the viewport tag makes iOS reset the scale.
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  const reset = (): void => {
+    if (!meta || !window.visualViewport || window.visualViewport.scale <= 1.01) return;
+    const content = meta.content;
+    meta.content = content + ', minimum-scale=1';
+    window.setTimeout(() => (meta.content = content), 50);
+  };
+  window.visualViewport?.addEventListener('resize', reset);
+  document.addEventListener('focusout', () => window.setTimeout(reset, 100));
+}
+
 function init(): void {
+  preventZoom();
   const urlRoom = normalizeRoom(new URLSearchParams(location.search).get('room') ?? '');
   roomCodeEl.textContent = urlRoom || '—';
   // No code in the link (typed URL): let the player type it.

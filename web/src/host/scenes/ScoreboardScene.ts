@@ -8,6 +8,7 @@ import { SINGULARITY, UI } from '../game/config';
 import { SCENES } from '../game/types';
 import { ideTexture, preloadIcons, type IdeKey } from '../game/matchup';
 import { loadBoard } from '../ui/arenaBest';
+import { music } from '../ui/Music';
 
 const SANS = '"Inter", "Segoe UI", system-ui, sans-serif';
 const MONO = '"JetBrains Mono", "Fira Code", Consolas, monospace';
@@ -51,6 +52,7 @@ export class ScoreboardScene extends Phaser.Scene {
   }
 
   create(data: ScoreboardData): void {
+    music.play('lobby');
     this.remaining = data.seconds ?? null;
     this.openedAt = this.time.now;
     this.leaving = false;

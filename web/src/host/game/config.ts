@@ -297,6 +297,25 @@ export const SOUND = {
   storageKey: 'context-rush.muted',
 } as const;
 
+/** Adaptive background music (ui/Music.ts): synthesized, no files. M mutes it with the effects. */
+export const MUSIC = {
+  /** Music level into its compressor; `makeup` is the gain after it (a limiter keeps the peaks clean). */
+  volume: 1.4,
+  makeup: 1.9,
+  /** Tempo per mood (BPM). */
+  bpm: { lobby: 118, kickoff: 140, fight: 140, final: 150, result: 128 },
+  /** Seconds the scheduler looks ahead, and how often it runs (ms). */
+  lookahead: 0.15,
+  tickMs: 25,
+  /** Slow-motion last second: the music winds down like a tape stop over this many seconds. */
+  tapeStop: 1.1,
+  /** After the round, the result loop starts this many seconds later (the fanfare plays first). */
+  resultDelay: 2.2,
+  /** 32-bit console space: echo (in beats, feedback, level) and reverb (seconds, level). */
+  echo: { beats: 0.75, feedback: 0.32, wet: 0.22 },
+  reverb: { seconds: 2.2, wet: 0.28 },
+} as const;
+
 // ---------- Singularity mode (experiment, exp/singularity) ----------
 
 /** Team PvP: bring tokens to the commit pad, dash enemies into hallucination black holes. */

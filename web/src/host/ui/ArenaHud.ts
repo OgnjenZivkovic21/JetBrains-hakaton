@@ -8,6 +8,8 @@ import { onScene } from '../game/events';
 import type { AgentId, AgentView } from '../game/types';
 import { characterFor, TEAMS, teamFor } from '../../shared/characters';
 import { sfx } from './Sound';
+import { TeamIntro } from './TeamIntro';
+import { currentMatchup } from '../game/matchup';
 
 const FONT = '"JetBrains Mono", "Fira Code", Consolas, monospace';
 const FEED = { x: ARENA.width - 80, y: ARENA.hudHeight + 12, line: 24, max: 5, ttl: 3.5 } as const;
@@ -19,6 +21,8 @@ export class ArenaHud {
   private readonly conflictText: Phaser.GameObjects.Text;
   private readonly feed: { text: Phaser.GameObjects.Text; ttl: number }[] = [];
   private lastCount = -1;
+  /** Score shown in the HUD: grows when a committed orb lands, so it lags the real score a little. */
+  private readonly shown: [number, number] = [0, 0];
   private warned = false;
 
   constructor(
@@ -36,14 +40,23 @@ export class ArenaHud {
     strip.fillStyle(Phaser.Display.Color.HexStringToColor(TEAMS[1].color).color, 1);
     strip.fillRect(ARENA.width - 8, 0, 8, ARENA.hudHeight);
 
-    const label = (x: number, text: string, color: string, originX: number): void => {
+    // Team names (IDE projects) next to the corner logos; they appear when the intro logos land there.
+    const teams = currentMatchup();
+    const names = [0, 1].map((t) =>
       scene.add
-        .text(x, ARENA.hudHeight / 2, text, { fontFamily: FONT, fontSize: '16px', fontStyle: 'bold', color })
-        .setOrigin(originX, 0.5)
-        .setDepth(1001);
-    };
-    label(24, TEAMS[0].name.toUpperCase(), TEAMS[0].color, 0);
-    label(ARENA.width - 24, TEAMS[1].name.toUpperCase(), TEAMS[1].color, 1);
+        .text(t === 0 ? 62 : ARENA.width - 62, ARENA.hudHeight / 2, teams[t].team, {
+          fontFamily: FONT,
+          fontSize: '17px',
+          fontStyle: 'bold',
+          color: TEAMS[t].color,
+        })
+        .setOrigin(t === 0 ? 0 : 1, 0.5)
+        .setDepth(1001)
+        .setAlpha(0),
+    );
+    new TeamIntro(scene, teams, () => {
+      scene.tweens.add({ targets: names, alpha: 1, duration: 250 });
+    });
     const scoreStyle = { fontFamily: FONT, fontSize: '34px', fontStyle: 'bold', color: '#ffffff' };
     this.scores = [
       scene.add.text(ARENA.width / 2 - 110, ARENA.hudHeight / 2, '0', scoreStyle).setOrigin(1, 0.5).setDepth(1001),
@@ -76,11 +89,12 @@ export class ArenaHud {
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => scene.events.off(Phaser.Scenes.Events.POST_UPDATE, onUpdate));
 
     onScene(scene, 'timer', ({ phase, remaining }) => this.onTimer(phase, remaining));
-    onScene(scene, 'teamScore', ({ scores, team }) => {
-      this.scores[0].setText(String(scores[0]));
-      this.scores[1].setText(String(scores[1]));
-      const text = this.scores[team];
-      if (text.scale <= 1.05) scene.tweens.add({ targets: text, scale: { from: 1.35, to: 1 }, duration: 250, ease: 'Back.Out' });
+    onScene(scene, 'teamScore', ({ team, points, agentId }) => {
+      const agent = this.agentById(agentId);
+      for (let i = 0; i < points; i++) {
+        if (agent) this.flyOrb(team, agent.x, agent.y, i);
+        else this.landOrb(team);
+      }
     });
     onScene(scene, 'committed', ({ agentId, amount }) => {
       sfx.commit();
@@ -102,6 +116,45 @@ export class ArenaHud {
     onScene(scene, 'tokenPicked', () => sfx.pickup());
   }
 
+  /** One committed token flies in an arc from (x, y) to its team's score and adds 1 when it lands. */
+  private flyOrb(team: 0 | 1, x: number, y: number, index: number): void {
+    const O = SINGULARITY.pad.orbs;
+    const target = this.scores[team];
+    const tx = team === 0 ? target.x - target.width / 2 : target.x + target.width / 2;
+    const ty = target.y;
+    const cx = (x + tx) / 2 + Phaser.Math.Between(-60, 60);
+    const cy = Math.min(y, ty) - O.arc;
+    const orb = this.scene.add
+      .image(x, y, orbTexture(this.scene))
+      .setTint(Phaser.Display.Color.HexStringToColor(TEAMS[team].color).color)
+      .setDepth(1003);
+    const state = { t: 0 };
+    this.scene.tweens.add({
+      targets: state,
+      t: 1,
+      duration: (O.flight + Math.random() * O.jitter) * 1000,
+      delay: index * O.stagger * 1000,
+      ease: 'Sine.In',
+      onUpdate: () => {
+        const t = state.t;
+        const u = 1 - t;
+        orb.setPosition(u * u * x + 2 * u * t * cx + t * t * tx, u * u * y + 2 * u * t * cy + t * t * ty);
+        orb.setScale(1 - 0.35 * t);
+      },
+      onComplete: () => {
+        orb.destroy();
+        this.landOrb(team);
+      },
+    });
+  }
+
+  private landOrb(team: 0 | 1): void {
+    this.shown[team] += 1;
+    const text = this.scores[team];
+    text.setText(String(this.shown[team]));
+    if (text.scale <= 1.05) this.scene.tweens.add({ targets: text, scale: { from: 1.3, to: 1 }, duration: 200, ease: 'Back.Out' });
+  }
+
   private nameOf(id: AgentId): string {
     const agent = this.agentById(id);
     if (!agent) return `#${id}`;
@@ -111,14 +164,9 @@ export class ArenaHud {
 
   private onTimer(phase: 'kickoff' | 'sprint', remaining: number): void {
     if (phase === 'kickoff') {
-      const n = Math.ceil(remaining);
-      if (n !== this.lastCount) {
-        this.lastCount = n;
-        this.center.setText(String(n)).setAlpha(1).setScale(1.4);
-        this.scene.tweens.add({ targets: this.center, scale: 1, duration: 300 });
-        sfx.countdown(false);
-      }
-      this.clock.setText('1:00');
+      // The team intro (TeamIntro) plays during the kickoff.
+      this.lastCount = 1;
+      this.clock.setText(`${Math.floor(SINGULARITY.round / 60)}:${String(SINGULARITY.round % 60).padStart(2, '0')}`);
       return;
     }
     if (this.lastCount !== 0) {
@@ -166,4 +214,18 @@ export class ArenaHud {
     }
     if (changed) this.layout();
   }
+}
+
+/** White token orb (glow + core) as a texture, tinted per team. */
+function orbTexture(scene: Phaser.Scene): string {
+  const key = 'commit-orb';
+  if (scene.textures.exists(key)) return key;
+  const g = scene.make.graphics({ x: 0, y: 0 }, false);
+  g.fillStyle(0xffffff, 0.3);
+  g.fillCircle(12, 12, 12);
+  g.fillStyle(0xffffff, 1);
+  g.fillCircle(12, 12, 6);
+  g.generateTexture(key, 24, 24);
+  g.destroy();
+  return key;
 }

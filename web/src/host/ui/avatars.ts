@@ -20,6 +20,51 @@ export function avatarFor(id: AgentId): AvatarKind {
   return characterFor(id).kind;
 }
 
+/** Texture key of a logo icon (loaded by matchup.preloadIcons). */
+export function agentTexture(kind: AvatarKind): string {
+  return `agent-${kind}`;
+}
+
+/** True if the real logo icon for this avatar is loaded. */
+export function hasAvatarIcon(scene: Phaser.Scene, kind: AvatarKind): boolean {
+  return kind !== 'blob' && scene.textures.exists(agentTexture(kind));
+}
+
+/** Light disc with the slot ring, the background for a logo icon. */
+export function drawAvatarDisc(g: G, x: number, y: number, r: number, slotColor: number): void {
+  g.fillStyle(AVATARS.icons.disc, 1);
+  g.fillCircle(x, y, r);
+  slotRing(g, x, y, r, slotColor);
+}
+
+/** Display size of the logo icon for a ball of radius r. */
+export function avatarIconSize(kind: AvatarKind, r: number): number {
+  return kind === 'blob' ? 0 : r * AVATARS.icons.scale[kind];
+}
+
+/**
+ * Logo avatar as display objects: the disc (graphics) and the icon image on top.
+ * Falls back to the drawn mark when the icon isn't loaded. Returns the objects to add to a container.
+ */
+export function addAvatar(
+  scene: Phaser.Scene,
+  kind: AvatarKind,
+  x: number,
+  y: number,
+  r: number,
+  slotColor: number,
+): Phaser.GameObjects.GameObject[] {
+  const g = scene.add.graphics();
+  if (!hasAvatarIcon(scene, kind)) {
+    drawAvatar(g, kind, x, y, r, slotColor);
+    return [g];
+  }
+  drawAvatarDisc(g, x, y, r, slotColor);
+  const size = avatarIconSize(kind, r);
+  const img = scene.add.image(x, y, agentTexture(kind)).setDisplaySize(size, size);
+  return [g, img];
+}
+
 /** True for avatars that spin while the agent moves (the logos). */
 export function avatarSpins(kind: AvatarKind): boolean {
   return kind !== 'blob';

@@ -220,7 +220,7 @@ export class ArenaScene extends Phaser.Scene {
         victim.impact(-kx, -ky, power + 300);
         attacker.impact(nx, ny, power);
 
-        const spilled = this.spill(victim, attacker, missing);
+        const spilled = this.spill(victim, missing);
         attacker.pvp.dashHits += 1;
         attacker.pvp.spilled += spilled;
         this.cameras.main.shake(90, 0.004 + 0.006 * missing);
@@ -246,19 +246,16 @@ export class ArenaScene extends Phaser.Scene {
     mate.impact(-nx, -ny, v * 2);
   }
 
-  /** Knocks tokens out of the victim, landing between it and the attacker. Lower HP spills more. */
-  private spill(victim: Agent, attacker: Agent, missing: number): number {
+  /** Knocks a share of the victim's tokens out onto the floor. Lower HP spills a bigger share. */
+  private spill(victim: Agent, missing: number): number {
     const P = S.spill;
     if (victim.carried <= 0) return 0;
     const share = P.base + P.lowHpBonus * missing;
     const count = Math.min(victim.carried, Math.max(P.min, Math.round(victim.carried * share)));
     victim.carried -= count;
     victim.stats.tokensDropped += count;
-    const dx = attacker.x - victim.x;
-    const dy = attacker.y - victim.y;
-    const d = Math.hypot(dx, dy) || 1;
-    const reach = Math.min(P.distance, d);
-    this.tokens.drop(victim.x + (dx / d) * reach, victim.y + (dy / d) * reach, count, victim.id, P.scatter);
+    // Burst out on the floor all around the victim: anyone can grab them once they land.
+    this.tokens.scatter(victim.x, victim.y, count, victim.id, P.minDist, P.maxDist, P.flight);
     return count;
   }
 

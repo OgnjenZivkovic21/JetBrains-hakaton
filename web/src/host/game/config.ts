@@ -245,6 +245,12 @@ export const AVATARS = {
     lineWidth: 0.16,
     rotation: Math.PI / 6,
   },
+  /** Logo icons (web/public/icons/agents) on a light disc; scale = icon size / ball radius. */
+  icons: {
+    disc: 0xf4f5f7,
+    // claude, codex and deepseek are round icons that fill the whole ball (the ring stays visible at the edge)
+    scale: { claude: 1.9, codex: 1.9, deepseek: 1.9, gemini: 1.55, copilot: 1.45, junie: 1.3 },
+  },
   gemini: { background: 0x14161f, backgroundAlpha: 0.95, size: 0.8, outer: 0x4796e3, inner: 0x9b8cf0 },
   copilot: { background: 0x6e40c9, backgroundAlpha: 0.95, size: 0.72, color: 0xffffff, lens: 0x2b1a55 },
   junie: { background: 0x1e1f22, backgroundAlpha: 0.9, size: 0.62, colorA: 0x47e054, colorB: 0x21d789 },
@@ -316,9 +322,10 @@ export const SINGULARITY = {
     lowHpBonus: 0.5,
     /** At least this many when the victim carries anything. */
     min: 1,
-    /** The spilled tokens land this far from the victim, towards the attacker, within scatter px. */
-    distance: 110,
-    scatter: 60,
+    /** The spilled tokens burst out of the victim to a ring minDist..maxDist px around it, in flight for `flight` s. */
+    minDist: 85,
+    maxDist: 190,
+    flight: 0.35,
   },
   /**
    * One shared commit zone at the top center. Agents in it drain their tokens into team points
@@ -332,6 +339,8 @@ export const SINGULARITY = {
     drainRate: 14,
     /** Much less slippery inside the zone (higher = more grip). */
     slide: 14,
+    /** Committed tokens fly to the team score as orbs: flight time (s), random extra, stagger per orb, arc height. */
+    orbs: { flight: 0.6, jitter: 0.15, stagger: 0.035, arc: 120 },
   },
   /** Movement with inertia ("move and slide"): velocity eases towards the joystick target at this rate (1/s). Lower = more slippery. */
   movement: {

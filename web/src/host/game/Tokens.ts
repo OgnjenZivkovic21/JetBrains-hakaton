@@ -13,6 +13,11 @@ interface Token {
   ttl?: number;
   /** Seconds until droppedBy may pick it up again. */
   lock?: number;
+  /** Scattered tokens: start point and flight time left / total; nobody can pick them up until they land. */
+  fromX?: number;
+  fromY?: number;
+  flight?: number;
+  flightTotal?: number;
 }
 
 export class Tokens {
@@ -55,6 +60,30 @@ export class Tokens {
     }
   }
 
+  /**
+   * Bursts `count` tokens out of (x, y): they fly out to a ring between minDist and maxDist
+   * in all directions and can be picked up by anyone once they land.
+   */
+  scatter(x: number, y: number, count: number, droppedBy: AgentId, minDist: number, maxDist: number, flight: number): void {
+    const offset = Math.random() * Math.PI * 2;
+    for (let i = 0; i < count; i++) {
+      // evenly spread around the circle, with some jitter
+      const angle = offset + (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
+      const dist = minDist + Math.random() * (maxDist - minDist);
+      this.dropped.push({
+        x: Phaser.Math.Clamp(x + Math.cos(angle) * dist, TOKENS.radius, ARENA.width - TOKENS.radius),
+        y: Phaser.Math.Clamp(y + Math.sin(angle) * dist, ARENA.hudHeight + TOKENS.radius, ARENA.height - TOKENS.radius),
+        droppedBy,
+        ttl: DROPPED.lifetime,
+        lock: 0,
+        fromX: x,
+        fromY: y,
+        flight: flight * (0.8 + Math.random() * 0.4),
+        flightTotal: flight,
+      });
+    }
+  }
+
   /** Magnet pull, pickups, dropped token expiry, floor respawn. */
   update(dt: number, agents: readonly Agent[]): void {
     this.pulse += dt;
@@ -62,6 +91,7 @@ export class Tokens {
     for (const t of this.dropped) {
       t.ttl = (t.ttl ?? 0) - dt;
       t.lock = Math.max(0, (t.lock ?? 0) - dt);
+      t.flight = Math.max(0, (t.flight ?? 0) - dt);
     }
     this.dropped = this.dropped.filter((t) => (t.ttl ?? 0) > 0);
 
@@ -99,11 +129,23 @@ export class Tokens {
       // Blink during the last 2 seconds before disappearing.
       const ttl = t.ttl ?? 0;
       const alpha = ttl < 2 && Math.floor(ttl * 8) % 2 === 0 ? 0.3 : 1;
+      const { x, y } = this.shownAt(t);
       g.fillStyle(COLORS.droppedToken, glow * alpha);
-      g.fillCircle(t.x, t.y, TOKENS.radius * 2);
+      g.fillCircle(x, y, TOKENS.radius * 2);
       g.fillStyle(COLORS.droppedToken, alpha);
-      g.fillCircle(t.x, t.y, TOKENS.radius);
+      g.fillCircle(x, y, TOKENS.radius);
     }
+  }
+
+  /** Where a token is drawn: in flight it eases out from its start point (with a small hop). */
+  private shownAt(t: Token): { x: number; y: number } {
+    if (!t.flight || !t.flightTotal || t.fromX === undefined || t.fromY === undefined) return t;
+    const p = 1 - Math.min(1, t.flight / t.flightTotal);
+    const e = 1 - (1 - p) * (1 - p);
+    return {
+      x: t.fromX + (t.x - t.fromX) * e,
+      y: t.fromY + (t.y - t.fromY) * e - Math.sin(p * Math.PI) * 18,
+    };
   }
 
   private pickup(list: Token[], agent: Agent, isDropped: boolean): Token[] {
@@ -111,7 +153,7 @@ export class Tokens {
     const reach = agent.radius + TOKENS.radius + this.extraReach;
     const kept: Token[] = [];
     for (const t of list) {
-      const locked = isDropped && t.droppedBy === agent.id && (t.lock ?? 0) > 0;
+      const locked = isDropped && ((t.droppedBy === agent.id && (t.lock ?? 0) > 0) || (t.flight ?? 0) > 0);
       if (agent.full || locked || Phaser.Math.Distance.Between(agent.x, agent.y, t.x, t.y) > reach) {
         kept.push(t);
         continue;
@@ -120,7 +162,7 @@ export class Tokens {
       bus.emit('tokenPicked', isDropped
         ? { agentId: agent.id, dropped: true, droppedBy: t.droppedBy }
         : { agentId: agent.id, dropped: false });
-      if (agent.carried === AGENT.contextLimit) bus.emit('contextFull', { agentId: agent.id });
+      if (agent.carried === AGENT.contextLimit && agent.full) bus.emit('contextFull', { agentId: agent.id });
     }
     return kept;
   }

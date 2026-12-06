@@ -2,7 +2,16 @@
 import Phaser from 'phaser';
 import { AGENT, ARENA, AVATARS, COLORS, DASH, POWERUPS, SINGULARITY } from './config';
 import type { AgentId, AgentInfo, AgentStats, AgentView, PowerUpKind, PvpStats } from './types';
-import { avatarFor, avatarSpins, drawAvatar, type AvatarKind } from '../ui/avatars';
+import {
+  agentTexture,
+  avatarFor,
+  avatarIconSize,
+  avatarSpins,
+  drawAvatar,
+  drawAvatarDisc,
+  hasAvatarIcon,
+  type AvatarKind,
+} from '../ui/avatars';
 const POWERUP_ICONS: Record<PowerUpKind, string> = { coffee: '☕', tests: '🛡', magnet: '🧲' };
 
 export class Agent implements AgentView {
@@ -62,6 +71,8 @@ export class Agent implements AgentView {
 
   private readonly root: Phaser.GameObjects.Container;
   private readonly body: Phaser.GameObjects.Graphics;
+  /** Real logo icon on top of the disc (null: the mark is drawn into body). */
+  private readonly icon: Phaser.GameObjects.Image | null = null;
   /** Holds the body; rotated to the squish axis and scaled for stretch and squish. */
   private readonly squash: Phaser.GameObjects.Container;
   /** Squish displacement (+ = stretched along squishAngle, - = squashed) and its spring velocity. */
@@ -106,6 +117,10 @@ export class Agent implements AgentView {
       .setOrigin(0.5)
       .setVisible(false);
     this.squash = scene.add.container(0, 0, [this.body]);
+    if (hasAvatarIcon(scene, this.avatar)) {
+      this.icon = scene.add.image(0, 0, agentTexture(this.avatar));
+      this.squash.add(this.icon);
+    }
     this.root = scene.add
       .container(x, y, [this.squash, this.overlay, this.label, this.status, this.stunText])
       .setDepth(10);
@@ -134,6 +149,8 @@ export class Agent implements AgentView {
   }
 
   get full(): boolean {
+    // Singularity mode has no context limit: balls don't grow, and a cap silently blocked pickups.
+    if (this.arena) return false;
     return this.carried >= AGENT.contextLimit;
   }
 
@@ -362,6 +379,7 @@ export class Agent implements AgentView {
     this.lastX = this.x;
     this.lastY = this.y;
     if (avatarSpins(this.avatar) && moved > 0.5) this.body.rotation += heading * moved * AVATARS.spinRate;
+    this.icon?.setRotation(this.body.rotation);
     const blinking = this.invulnerable > 0 && Math.floor(this.invulnerable * AGENT.invulnerableBlinkRate) % 2 === 0;
     this.root.setAlpha(blinking ? 0.35 : 1);
     // Stunned: the ball shakes in place.
@@ -443,9 +461,6 @@ export class Agent implements AgentView {
     o.fillRoundedRect(x - 1, y - 1, w + 2, h + 2, 3);
     o.fillStyle(color, 1);
     if (frac > 0) o.fillRoundedRect(x, y, Math.max(2, w * frac), h, 2);
-    // team color tick on the left edge
-    o.fillStyle(this.fill, 1);
-    o.fillRect(x - 4, y - 1, 3, h + 2);
     this.status.setText(String(this.carried));
     this.status.setColor(this.carried >= V.highlight ? '#7ff5ff' : COLORS.text);
     this.status.setOrigin(0, 0.5);
@@ -485,7 +500,13 @@ export class Agent implements AgentView {
     this.drawnRadius = r;
     const g = this.body;
     g.clear();
-    drawAvatar(g, this.avatar, 0, 0, r, this.fill);
+    if (this.icon) {
+      drawAvatarDisc(g, 0, 0, r, this.fill);
+      const size = avatarIconSize(this.avatar, r);
+      this.icon.setDisplaySize(size, size);
+    } else {
+      drawAvatar(g, this.avatar, 0, 0, r, this.fill);
+    }
 
     this.label.setY(r + 4);
   }

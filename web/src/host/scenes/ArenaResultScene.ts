@@ -4,8 +4,10 @@ import { arenaAwardReason } from '../arenaAwards';
 import { pickLine } from '../banter';
 import { COLORS, SINGULARITY, UI } from '../game/config';
 import { SCENES, type AgentResult, type RoundEndPayload } from '../game/types';
+import { saveArenaRound } from '../ui/arenaBest';
 import { sfx } from '../ui/Sound';
-import { avatarFor, drawAvatar } from '../ui/avatars';
+import { addAvatar, avatarFor } from '../ui/avatars';
+import { currentMatchup, ideTexture } from '../game/matchup';
 import { characterFor, TEAMS, teamFor } from '../../shared/characters';
 
 const FONT = '"JetBrains Mono", "Fira Code", Consolas, monospace';
@@ -29,8 +31,9 @@ export class ArenaResultScene extends Phaser.Scene {
 
     this.add.text(640, 40, 'SINGULARITY · ROUND OVER', { fontFamily: FONT, fontSize: '20px', color: COLORS.muted }).setOrigin(0.5);
     const winner = teams.winner;
+    const ides = currentMatchup();
     const title = this.add
-      .text(640, 104, winner === null ? 'MERGE CONFLICT: DRAW' : `${TEAMS[winner].name.toUpperCase()} WINS!`, {
+      .text(640, 104, winner === null ? 'MERGE CONFLICT: DRAW' : `${ides[winner].team.toUpperCase()} WINS!`, {
         fontFamily: FONT,
         fontSize: '60px',
         fontStyle: 'bold',
@@ -42,16 +45,18 @@ export class ArenaResultScene extends Phaser.Scene {
     this.tweens.add({ targets: title, scale: 1, alpha: 1, duration: 500, ease: 'Back.Out' });
     sfx.result(true);
 
-    // Score line: PINK 12 : 9 BLUE
+    // Score line: [logo] INTELLIJ PROJECT 12 : 9 CLION PROJECT [logo]
     const score = (x: number, team: 0 | 1, originX: number): void => {
-      this.add
-        .text(x, 190, `${TEAMS[team].name}  ${teams.scores[team]}`.toUpperCase(), {
+      const text = this.add
+        .text(x, 190, `${ides[team].team}  ${teams.scores[team]}`.toUpperCase(), {
           fontFamily: FONT,
-          fontSize: '36px',
+          fontSize: '32px',
           fontStyle: 'bold',
           color: TEAMS[team].color,
         })
         .setOrigin(originX, 0.5);
+      const logoX = team === 0 ? x - text.width - 34 : x + text.width + 34;
+      this.add.image(logoX, 190, ideTexture(ides[team].key)).setDisplaySize(48, 48);
     };
     score(610, 0, 1);
     this.add.text(640, 190, ':', { fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: COLORS.text }).setOrigin(0.5);
@@ -64,6 +69,12 @@ export class ArenaResultScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
+    if (winner !== null && saveArenaRound(ides[winner].team, teams.scores[winner])) {
+      const best = this.add
+        .text(640, 560, "New best round of the day!", { fontFamily: FONT, fontSize: '20px', fontStyle: 'bold', color: '#FCF84A' })
+        .setOrigin(0.5);
+      this.tweens.add({ targets: best, alpha: 0.4, duration: 600, yoyo: true, repeat: -1 });
+    }
     this.drawAgents(data.agents, data.awards ?? {});
     this.drawQuote(data.agents);
 
@@ -109,13 +120,14 @@ export class ArenaResultScene extends Phaser.Scene {
       g.fillRoundedRect(x, CARD.y, CARD.width, CARD.height, 14);
       g.lineStyle(3, color, 1);
       g.strokeRoundedRect(x, CARD.y, CARD.width, CARD.height, 14);
-      drawAvatar(g, avatarFor(agent.id), cx, CARD.y + 46, 28, color);
+
       const text = (y: number, s: string, size: number, c: string, bold = false): Phaser.GameObjects.Text =>
         this.add
           .text(cx, CARD.y + y, s, { fontFamily: FONT, fontSize: `${size}px`, fontStyle: bold ? 'bold' : 'normal', color: c, align: 'center' })
           .setOrigin(0.5);
       card.add([
         g,
+        ...addAvatar(this, avatarFor(agent.id), cx, CARD.y + 46, 28, color),
         text(94, agent.name, 19, COLORS.text, true),
         text(116, characterFor(agent.id).name, 13, COLORS.muted),
         text(146, award, 17, agent.color, true),

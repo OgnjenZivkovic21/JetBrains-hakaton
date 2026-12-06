@@ -5,10 +5,11 @@
  */
 import Phaser from 'phaser';
 import { Banter } from '../banter';
+import { drawArena } from '../game/Arena';
 import { Agent, separateAgents, spawnPoint } from '../game/Agent';
 import { Bugs } from '../game/Bugs';
 import { CommitZone } from '../game/CommitZone';
-import { AGENT, ARENA, BUGS, COLORS, COMMIT, FEATURES, POWERUPS, ROUND, SCORING, TOKENS, targetFor } from '../game/config';
+import { AGENT, BUGS, COMMIT, FEATURES, POWERUPS, ROUND, SCORING, TOKENS, targetFor } from '../game/config';
 import { bus } from '../game/events';
 import { Features } from '../game/Features';
 import { Controls } from '../game/input';
@@ -72,7 +73,7 @@ export class GameScene extends Phaser.Scene {
     this.reviewed = false;
     this.target = targetFor(data.keyboard ? SCORING.keyboardPlayers : data.agents.length);
 
-    this.drawArena();
+    drawArena(this);
     this.controls = new Controls(this, data.keyboard);
     this.zone = new CommitZone(this);
     this.tokens = new Tokens(this, (x, y) => this.zone.contains(x, y, TOKENS.radius));
@@ -260,17 +261,5 @@ export class GameScene extends Phaser.Scene {
     };
     bus.emit('roundEnd', result);
     this.scene.start(SCENES.result, result);
-  }
-
-  /** Faint code-editor grid below the HUD strip, with line numbers in the gutter. */
-  private drawArena(): void {
-    const g = this.add.graphics();
-    g.lineStyle(1, ARENA.gridColor, 1);
-    for (let x = 0; x <= ARENA.width; x += ARENA.gridSize) g.lineBetween(x, ARENA.hudHeight, x, ARENA.height);
-    for (let y = ARENA.hudHeight; y <= ARENA.height; y += ARENA.gridSize) g.lineBetween(0, y, ARENA.width, y);
-    let line = 1;
-    for (let y = ARENA.hudHeight; y < ARENA.height; y += ARENA.gridSize) {
-      this.add.text(4, y + 2, String(line++), { fontFamily: 'monospace', fontSize: '11px', color: COLORS.muted }).setAlpha(0.4);
-    }
   }
 }

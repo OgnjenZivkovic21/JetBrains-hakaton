@@ -6,6 +6,7 @@ import { COLORS, ROUND, SCORING, UI } from '../game/config';
 import { SCENES, type AgentResult, type RoundEndPayload } from '../game/types';
 import { saveRound } from '../ui/leaderboard';
 import { sfx } from '../ui/Sound';
+import { avatarFor, drawAvatar } from '../ui/avatars';
 
 const FONT = '"JetBrains Mono", "Fira Code", Consolas, monospace';
 const BAR = { x: 240, y: 190, width: 800, height: 26 } as const;
@@ -142,7 +143,7 @@ export class ResultScene extends Phaser.Scene {
       g.fillRoundedRect(x, CARD.y, CARD.width, CARD.height, 14);
       g.lineStyle(3, color, 1);
       g.strokeRoundedRect(x, CARD.y, CARD.width, CARD.height, 14);
-      drawFace(g, cx, CARD.y + 50, 28, color);
+      drawAvatar(g, avatarFor(agent.id), cx, CARD.y + 50, 30, color);
 
       const name = this.add
         .text(cx, CARD.y + 100, agent.name, { fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: COLORS.text })
@@ -189,16 +190,4 @@ function outcomeFor(fraction: number): { text: string; color: string } {
   if (fraction >= SCORING.shippedAt) return { text: 'Shipped!', color: '#21D789' };
   if (fraction >= SCORING.knownIssuesAt) return { text: 'Shipped with known issues', color: '#FCF84A' };
   return { text: 'Postponed to next sprint', color: '#FF318C' };
-}
-
-function drawFace(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number, color: number): void {
-  g.fillStyle(color, 1);
-  g.fillCircle(x, y, r);
-  g.fillStyle(0x1e1f22, 1);
-  g.fillCircle(x - r * 0.33, y - r * 0.15, r * 0.14);
-  g.fillCircle(x + r * 0.33, y - r * 0.15, r * 0.14);
-  g.lineStyle(3, 0x1e1f22, 1);
-  g.beginPath();
-  g.arc(x, y + r * 0.12, r * 0.38, Phaser.Math.DegToRad(20), Phaser.Math.DegToRad(160));
-  g.strokePath();
 }

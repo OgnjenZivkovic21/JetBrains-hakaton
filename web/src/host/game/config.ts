@@ -11,9 +11,52 @@ export const ARENA = {
   /** Height reserved at the top for the HUD (progress bar, timer). */
   hudHeight: 56,
   spawnInset: 120,
-  /** Faint code-editor grid in the background. */
-  gridSize: 40,
-  gridColor: 0x2b2d30,
+} as const;
+
+/** Arena background look (game/Arena.ts). Alphas are kept low on purpose: gameplay must pop. */
+export const ARENA_STYLE = {
+  depth: -100,
+  seed: 2026,
+  baseTop: '#1e1f22',
+  baseBottom: '#19191c',
+  /** JetBrains brand colors used for glows and traces. */
+  palette: ['#FF318C', '#B345F1', '#087CFA', '#21D789', '#FC801D'],
+  /** Corner glows; x, y are fractions of the play area. */
+  glows: [
+    { x: 0.0, y: 0.0, radius: 420, color: '#FF318C', alpha: 0.11 },
+    { x: 0.32, y: -0.1, radius: 300, color: '#B345F1', alpha: 0.07 },
+    { x: 1.0, y: 1.0, radius: 460, color: '#087CFA', alpha: 0.12 },
+    { x: 0.0, y: 1.05, radius: 300, color: '#21D789', alpha: 0.06 },
+    { x: 1.02, y: 0.05, radius: 260, color: '#FC801D', alpha: 0.05 },
+  ],
+  dotStep: 32,
+  dotSize: 1.5,
+  dotAlpha: 0.07,
+  majorEvery: 4,
+  plusSize: 3,
+  plusAlpha: 0.13,
+  traces: 12,
+  traceMaxSteps: 3,
+  traceAlpha: 0.14,
+  /** Ghost code blocks in the corners; x, y are fractions of the play area. */
+  codeBlocks: [
+    { x: 0.02, y: 0.06, lines: 7 },
+    { x: 0.8, y: 0.07, lines: 5 },
+    { x: 0.03, y: 0.74, lines: 6 },
+    { x: 0.79, y: 0.72, lines: 7 },
+  ],
+  syntax: ['#CF8E6D', '#6AAB73', '#56A8F5', '#C77DBB', '#BCBEC4', '#2AACB8'],
+  codeAlpha: 0.08,
+  codeBarHeight: 5,
+  codeLineHeight: 14,
+  codeIndent: 16,
+  gutterWidth: 36,
+  gutterColor: '#1b1c1f',
+  gutterLineAlpha: 0.06,
+  lineNumberAlpha: 0.2,
+  frame: ['#FF318C', '#B345F1', '#087CFA'],
+  frameAlpha: 0.35,
+  vignetteAlpha: 0.35,
 } as const;
 
 export const COLORS = {
@@ -169,6 +212,36 @@ export const BANTER = {
     milestone: 1,
     crunch: 1,
     roundEnd: 1,
+  },
+} as const;
+
+/** Agent avatars (ui/avatars.ts): slot 1 the Claude mark, slot 2 the Codex mark, others the round blob. */
+export const AVATARS = {
+  bySlot: ['claude', 'codex', 'blob', 'blob'],
+  /** Names of the two keyboard agents. */
+  keyboardNames: ['Claude', 'Codex'],
+  /** Thin ring in the slot color around the logo (width as a fraction of the radius). */
+  ringWidth: 0.08,
+  ringAlpha: 0.9,
+  /** Logo rotation while moving, in radians per pixel moved. */
+  spinRate: 0.012,
+  claude: {
+    color: 0xd97757,
+    background: 0x1e1f22,
+    backgroundAlpha: 0.85,
+    size: 0.86,
+    rays: 12,
+    rayWidth: 0.15,
+    rayLengths: [1, 0.82, 0.94, 0.78],
+    rotation: 0.15,
+  },
+  codex: {
+    color: 0xf2f2f2,
+    background: 0x111111,
+    backgroundAlpha: 0.95,
+    size: 0.78,
+    lineWidth: 0.16,
+    rotation: Math.PI / 6,
   },
 } as const;
 

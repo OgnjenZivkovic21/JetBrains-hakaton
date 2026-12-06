@@ -1,11 +1,12 @@
 /* Lobby (Role C): title, QR code + join URL, joined agents, start the round. */
 import Phaser from 'phaser';
 import QRCode from 'qrcode';
-import { COLORS, ROUND, UI } from '../game/config';
+import { AVATARS, COLORS, ROUND, UI } from '../game/config';
 import { SCENES, type AgentInfo, type GameStartData } from '../game/types';
 import { net } from '../net';
 import { loadLeaderboard } from '../ui/leaderboard';
 import { sfx } from '../ui/Sound';
+import { avatarFor, drawAvatar } from '../ui/avatars';
 
 const FONT = '"JetBrains Mono", "Fira Code", Consolas, monospace';
 const MAX_PLAYERS = 4;
@@ -219,16 +220,7 @@ export class LobbyScene extends Phaser.Scene {
       const cx = CARDS.x + 48;
       const cy = y + CARDS.height / 2;
       if (player) {
-        card.fillStyle(colorNum, 1);
-        card.fillCircle(cx, cy, 24);
-        // simple face
-        card.fillStyle(0x1e1f22, 1);
-        card.fillCircle(cx - 8, cy - 4, 3.5);
-        card.fillCircle(cx + 8, cy - 4, 3.5);
-        card.lineStyle(3, 0x1e1f22, 1);
-        card.beginPath();
-        card.arc(cx, cy + 3, 9, Phaser.Math.DegToRad(20), Phaser.Math.DegToRad(160));
-        card.strokePath();
+        drawAvatar(card, avatarFor(slot), cx, cy, 26, colorNum);
       } else {
         card.lineStyle(2, colorNum, 0.35);
         card.strokeCircle(cx, cy, 24);
@@ -331,8 +323,8 @@ export class LobbyScene extends Phaser.Scene {
         : {
             keyboard: true,
             agents: [
-              { id: 1, name: 'WASD', color: COLORS.slots[0] },
-              { id: 2, name: 'Arrows', color: COLORS.slots[1] },
+              { id: 1, name: AVATARS.keyboardNames[0], color: COLORS.slots[0] },
+              { id: 2, name: AVATARS.keyboardNames[1], color: COLORS.slots[1] },
             ],
           };
     this.scene.start(SCENES.game, data);

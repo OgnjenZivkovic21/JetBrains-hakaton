@@ -1,9 +1,8 @@
 /* Agent blob (Role B): movement, context size/speed, dash, invulnerability, power-ups, arena bounds. */
 import Phaser from 'phaser';
-import { AGENT, ARENA, COLORS, DASH, POWERUPS } from './config';
+import { AGENT, ARENA, AVATARS, COLORS, DASH, POWERUPS } from './config';
 import type { AgentId, AgentInfo, AgentStats, AgentView, PowerUpKind } from './types';
-
-const FACE_COLOR = 0x1e1f22;
+import { avatarFor, avatarSpins, drawAvatar, type AvatarKind } from '../ui/avatars';
 const POWERUP_ICONS: Record<PowerUpKind, string> = { coffee: '☕', tests: '🛡', magnet: '🧲' };
 
 export class Agent implements AgentView {
@@ -36,7 +35,11 @@ export class Agent implements AgentView {
   private readonly label: Phaser.GameObjects.Text;
   private readonly status: Phaser.GameObjects.Text;
   private readonly fill: number;
+  private readonly avatar: AvatarKind;
   private drawnRadius = -1;
+  /** Previous position, for spinning the logo while moving. */
+  private lastX: number;
+  private lastY: number;
 
   constructor(scene: Phaser.Scene, info: AgentInfo, x: number, y: number) {
     this.id = info.id;
@@ -45,6 +48,9 @@ export class Agent implements AgentView {
     this.fill = Phaser.Display.Color.HexStringToColor(info.color).color;
     this.x = x;
     this.y = y;
+    this.lastX = x;
+    this.lastY = y;
+    this.avatar = avatarFor(info.id);
 
     this.body = scene.add.graphics();
     this.overlay = scene.add.graphics();
@@ -147,6 +153,12 @@ export class Agent implements AgentView {
   render(): void {
     this.root.setPosition(this.x, this.y);
     if (this.radius !== this.drawnRadius) this.redraw();
+    // Logos spin while the agent moves, clockwise when heading right (the blob stays still).
+    const moved = Math.hypot(this.x - this.lastX, this.y - this.lastY);
+    const heading = this.x >= this.lastX ? 1 : -1;
+    this.lastX = this.x;
+    this.lastY = this.y;
+    if (avatarSpins(this.avatar) && moved > 0.5) this.body.rotation += heading * moved * AVATARS.spinRate;
     const blinking = this.invulnerable > 0 && Math.floor(this.invulnerable * AGENT.invulnerableBlinkRate) % 2 === 0;
     this.root.setAlpha(blinking ? 0.35 : 1);
 
@@ -197,20 +209,7 @@ export class Agent implements AgentView {
     this.drawnRadius = r;
     const g = this.body;
     g.clear();
-    g.fillStyle(this.fill, 1);
-    g.fillCircle(0, 0, r);
-    g.lineStyle(2, 0xffffff, 0.35);
-    g.strokeCircle(0, 0, r);
-
-    // Face: two eyes and a smile, scaled with the blob.
-    const eye = Math.max(2, r * 0.13);
-    g.fillStyle(FACE_COLOR, 1);
-    g.fillCircle(-r * 0.32, -r * 0.18, eye);
-    g.fillCircle(r * 0.32, -r * 0.18, eye);
-    g.lineStyle(Math.max(2, r * 0.08), FACE_COLOR, 1);
-    g.beginPath();
-    g.arc(0, r * 0.12, r * 0.35, Phaser.Math.DegToRad(20), Phaser.Math.DegToRad(160));
-    g.strokePath();
+    drawAvatar(g, this.avatar, 0, 0, r, this.fill);
 
     this.label.setY(r + 4);
   }

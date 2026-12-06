@@ -70,10 +70,11 @@ All numbers below live in `web/src/host/game/config.ts` (mostly the `SINGULARITY
 ### 2.7 Round flow
 
 ```
-LOBBY --all ready--> 3 2 1 --> KICKOFF (team intro, 3 s) --> FIGHT (90 s) --> RESULT (15 s) --> SCOREBOARD (10 s) --> LOBBY
+LOBBY --all ready--> 3 2 1 --> DELEGATE (5 s) --> KICKOFF (team intro, 3 s) --> FIGHT (90 s) --> RESULT (15 s) --> SCOREBOARD (10 s) --> LOBBY
 ```
 
 - **LOBBY:** title, QR code + URL, two team columns with player / bot cards, passives, "Best today", scoreboard button (S). Phones press **READY** (toggle). When at least one phone is there and every phone is ready, a 3-2-1 countdown starts; a new join or an unready cancels it. **SPACE** starts right away; with no phones it starts an **all-bot round** (keyboard players take over bot 1 / bot 2 by pressing their keys).
+- **DELEGATE** (`DelegateScene.ts`, numbers in `DELEGATE` in `config.ts`): dark stage, the JetBrains Air logo as a face in the middle asks "who do I delegate it to? Who will be my champion?" (typed speech bubble), two white cartoon gloves hold each team's marbles (left = pink team, right = blue team); it looks at one hand, then the other, then the gloves throw the marbles in and the arena starts. Shows what Air really does: delegating a task to AI agents. SPACE skips; a phone joining now takes a bot's slot.
 - **FIGHT:** timer on top; tug-of-war score bar; the last 10 s pulse red; the **last second runs in slow motion** while the camera zooms on the commit zone.
 - **RESULT:** winning team (or draw / secret ending), final score, one card per player with an award. **SCOREBOARD:** today's winning teams (IDE logo, player names, score) with this round highlighted, stored in `localStorage` on the host.
 
@@ -179,6 +180,7 @@ Settings live in `host/game/settings.ts` (defaults from `config.ts`, ranges in `
             │   └── matchup.ts    # random IDE teams, icons
             ├── scenes/
             │   ├── LobbyScene.ts        # QR code, team cards, bots, READY countdown (ROLE C)
+            │   ├── DelegateScene.ts     # Air face + gloves holding the teams' marbles (ROLE C)
             │   ├── ArenaScene.ts        # the match: systems, camera, tasks, round timer (ROLE B)
             │   ├── ArenaResultScene.ts  # winner, awards (ROLE C)
             │   └── ScoreboardScene.ts   # today's winning teams (ROLE C)

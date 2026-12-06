@@ -5,7 +5,7 @@
  */
 import Phaser from 'phaser';
 import QRCode from 'qrcode';
-import { AVATARS, COLORS, ROUND, SINGULARITY, UI } from '../game/config';
+import { AVATARS, COLORS, PASSIVES, ROUND, SINGULARITY, UI } from '../game/config';
 import { SCENES, type AgentInfo, type GameStartData } from '../game/types';
 import { net } from '../net';
 import { loadArenaBest } from '../ui/arenaBest';
@@ -23,8 +23,10 @@ const L = {
   /** Diagonal split: x at the top and at the bottom of the screen. */
   splitTop: 735,
   splitBottom: 525,
-  titleY: 72,
-  teamLabelY: 174,
+  titleY: 70,
+  title: { size: 76, spacing: 8, ruleGap: 26, ruleLength: 150, breathe: 1.03, shineSpeed: 0.35 },
+  teamLabelY: 150,
+  passiveY: 180,
   card: { x: [55, 851], y: 202, width: 374, height: 118, gap: 15, avatar: 34 },
   vsY: 236,
   qr: { x: 640, y: 412, size: 196, pad: 14 },
@@ -94,6 +96,14 @@ export class LobbyScene extends Phaser.Scene {
         })
         .setOrigin(right ? 1 : 0, 0.5)
         .setLetterSpacing(1);
+      // Team passive from the IDE, under the name.
+      this.add
+        .text(edge, L.passiveY, `Passive: ${PASSIVES[teams[team].key].text}`, {
+          fontFamily: SANS,
+          fontSize: '15px',
+          color: '#dfe1e5',
+        })
+        .setOrigin(right ? 1 : 0, 0.5);
     }
     this.add
       .text(640, L.vsY, 'VS', { fontFamily: SANS, fontSize: '112px', fontStyle: 'bold', color: '#ffffff' })
@@ -174,17 +184,67 @@ export class LobbyScene extends Phaser.Scene {
     );
   }
 
+  /** "AIR ARENA" logo: team-colored gradient, glow, shine sweep, side rules, drop-in and slow breathing. */
   private drawTitle(): void {
+    const T = L.title;
+    const y = L.titleY;
     const title = this.add
-      .text(0, L.titleY, 'Context Rush', { fontFamily: SANS, fontSize: '46px', fontStyle: 'bold', color: '#ffffff' })
-      .setOrigin(0, 0.5);
-    const sub = this.add
-      .text(0, L.titleY + 8, '// Singularity', { fontFamily: MONO, fontSize: '20px', color: '#c9ccd6' })
-      .setOrigin(0, 0.5);
-    const gap = 18;
-    const left = 640 - (title.width + gap + sub.width) / 2;
-    title.setX(left);
-    sub.setX(left + title.width + gap);
+      .text(640, y, 'AIR ARENA', { fontFamily: SANS, fontSize: `${T.size}px`, fontStyle: 'bold', color: '#ffffff' })
+      .setOrigin(0.5)
+      .setLetterSpacing(T.spacing)
+      .setPadding(30, 24, 30, 30)
+      .setShadow(0, 5, 'rgba(0,0,0,0.6)', 14, false, true)
+      .setDepth(2);
+    // pink side -> white -> blue side, like the background split
+    const grad = title.context.createLinearGradient(30, 0, title.width - 30, 0);
+    grad.addColorStop(0, '#FF5FA8');
+    grad.addColorStop(0.5, '#ffffff');
+    grad.addColorStop(1, '#4DA3FF');
+    title.setFill(grad);
+    title.preFX?.setPadding(24);
+    title.preFX?.addGlow(0xffffff, 0.7, 0, false, 0.1, 12);
+    title.preFX?.addShine(T.shineSpeed, 0.35, 4);
+
+    // side rules with a diamond, in each team's color
+    const rules = this.add.graphics().setDepth(1);
+    const half = title.width / 2 - 30;
+    for (const side of [-1, 1] as const) {
+      const color = side < 0 ? 0xff318c : 0x087cfa;
+      const inner = 640 + side * (half + T.ruleGap);
+      const outer = inner + side * T.ruleLength;
+      for (let i = 0; i < 12; i++) {
+        // fading segments towards the outside
+        const a = inner + ((outer - inner) * i) / 12;
+        const b = inner + ((outer - inner) * (i + 1)) / 12;
+        rules.lineStyle(3, color, 1 - i / 12);
+        rules.lineBetween(a, y, b, y);
+      }
+      rules.fillStyle(color, 1);
+      rules.fillPoints(
+        [
+          new Phaser.Math.Vector2(inner, y - 8),
+          new Phaser.Math.Vector2(inner + side * 8, y),
+          new Phaser.Math.Vector2(inner, y + 8),
+          new Phaser.Math.Vector2(inner - side * 8, y),
+        ],
+        true,
+      );
+    }
+
+    // drop in, then breathe
+    title.setScale(1.6).setAlpha(0);
+    rules.setAlpha(0);
+    this.tweens.add({ targets: title, scale: 1, alpha: 1, duration: 650, ease: 'Back.Out' });
+    this.tweens.add({ targets: rules, alpha: 1, duration: 500, delay: 400 });
+    this.tweens.add({
+      targets: title,
+      scale: T.breathe,
+      duration: 1800,
+      delay: 700,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.InOut',
+    });
   }
 
   // ---------- player cards ----------

@@ -12,7 +12,9 @@ import { arenaAwards } from '../arenaAwards';
 import { Banter } from '../banter';
 import { drawArena } from '../game/Arena';
 import { Agent, separateAgents } from '../game/Agent';
-import { AGENT, ARENA, SINGULARITY } from '../game/config';
+import { AGENT, ARENA, COLORS, PASSIVES, SINGULARITY } from '../game/config';
+import { currentMatchup } from '../game/matchup';
+import { orbTexture } from '../ui/orb';
 import { bus } from '../game/events';
 import { CommitPad } from '../game/CommitPad';
 import { HallucinationFields } from '../game/HallucinationFields';
@@ -171,6 +173,7 @@ export class ArenaScene extends Phaser.Scene {
     agent.arena = true;
     agent.slide = S.movement.slide;
     agent.team = teamFor(info.id);
+    agent.passive = PASSIVES[currentMatchup()[agent.team].key];
     agent.pvp.team = agent.team;
     this.agents.push(agent);
     this.agents.sort((a, b) => a.id - b.id);
@@ -209,9 +212,10 @@ export class ArenaScene extends Phaser.Scene {
         const len = Math.hypot(kx, ky) || 1;
         kx /= len;
         ky /= len;
-        const power = K.base * (1 + K.lowHpBonus * missing);
+        const power = K.base * (1 + K.lowHpBonus * missing) * (attacker.passive?.knockback ?? 1);
         victim.knock(kx * power, ky * power);
         attacker.dashTime = 0;
+        attacker.dashCooldown = Math.max(0, attacker.dashCooldown - (attacker.passive?.dashRefund ?? 0));
         attacker.vx = 0;
         attacker.vy = 0;
         attacker.knockX = 0;
@@ -252,16 +256,45 @@ export class ArenaScene extends Phaser.Scene {
     if (victim.carried <= 0) return 0;
     const share = P.base + P.lowHpBonus * missing;
     const count = Math.min(victim.carried, Math.max(P.min, Math.round(victim.carried * share)));
-    victim.carried -= count;
-    victim.stats.tokensDropped += count;
+    // IntelliJ passive: a share of the knocked-out tokens flies straight back into the ball.
+    const back = Math.round(count * (victim.passive?.keepBack ?? 0));
+    if (back > 0) this.flyBack(victim, back);
+    victim.carried -= count - back;
+    victim.stats.tokensDropped += count - back;
     // Burst out on the floor all around the victim: anyone can grab them once they land.
-    this.tokens.scatter(victim.x, victim.y, count, victim.id, P.minDist, P.maxDist, P.flight);
-    return count;
+    if (count - back > 0) this.tokens.scatter(victim.x, victim.y, count - back, victim.id, P.minDist, P.maxDist, P.flight);
+    return count - back;
+  }
+
+  /** Tokens pop out of the ball and fall back into it (visual only; they were never dropped). */
+  private flyBack(agent: Agent, count: number): void {
+    const B = S.spill.flyBack;
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const out = B.out + Math.random() * B.jitter;
+      const ox = Math.cos(angle) * out;
+      const oy = Math.sin(angle) * out;
+      const orb = this.add.image(agent.x, agent.y, orbTexture(this)).setTint(COLORS.droppedToken).setDepth(12);
+      const state = { t: 0 };
+      this.tweens.add({
+        targets: state,
+        t: 1,
+        duration: B.duration * 1000,
+        delay: i * B.stagger * 1000,
+        onUpdate: () => {
+          // out and back: the offset grows then shrinks while following the ball
+          const k = Math.sin(state.t * Math.PI);
+          orb.setPosition(agent.x + ox * k, agent.y + oy * k - B.hop * k);
+          orb.setScale(0.7 + 0.3 * k);
+        },
+        onComplete: () => orb.destroy(),
+      });
+    }
   }
 
   /** Entered a hallucination field: stunned, shaking, healed afterwards. */
   private stun(agent: Agent): void {
-    agent.stunFor(S.fields.stun);
+    agent.stunFor(S.fields.stun * (agent.passive?.stun ?? 1));
     agent.pvp.falls += 1;
     bus.emit('fieldStun', { agentId: agent.id });
   }

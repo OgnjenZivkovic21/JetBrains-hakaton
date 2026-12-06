@@ -9,6 +9,7 @@ import type { AgentId, AgentView } from '../game/types';
 import { characterFor, TEAMS, teamFor } from '../../shared/characters';
 import { sfx } from './Sound';
 import { TeamIntro } from './TeamIntro';
+import { orbTexture } from './orb';
 import { currentMatchup } from '../game/matchup';
 
 const FONT = '"JetBrains Mono", "Fira Code", Consolas, monospace';
@@ -216,16 +217,3 @@ export class ArenaHud {
   }
 }
 
-/** White token orb (glow + core) as a texture, tinted per team. */
-function orbTexture(scene: Phaser.Scene): string {
-  const key = 'commit-orb';
-  if (scene.textures.exists(key)) return key;
-  const g = scene.make.graphics({ x: 0, y: 0 }, false);
-  g.fillStyle(0xffffff, 0.3);
-  g.fillCircle(12, 12, 12);
-  g.fillStyle(0xffffff, 1);
-  g.fillCircle(12, 12, 6);
-  g.generateTexture(key, 24, 24);
-  g.destroy();
-  return key;
-}

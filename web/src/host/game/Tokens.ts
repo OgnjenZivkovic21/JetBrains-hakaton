@@ -150,7 +150,7 @@ export class Tokens {
 
   private pickup(list: Token[], agent: Agent, isDropped: boolean): Token[] {
     if (agent.full) return list;
-    const reach = agent.radius + TOKENS.radius + this.extraReach;
+    const reach = agent.radius + TOKENS.radius + this.extraReach + (agent.passive?.pickup ?? 0);
     const kept: Token[] = [];
     for (const t of list) {
       const locked = isDropped && ((t.droppedBy === agent.id && (t.lock ?? 0) > 0) || (t.flight ?? 0) > 0);

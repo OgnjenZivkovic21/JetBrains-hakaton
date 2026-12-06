@@ -324,6 +324,8 @@ export const SINGULARITY = {
     min: 1,
     /** The spilled tokens burst out of the victim to a ring minDist..maxDist px around it, in flight for `flight` s. */
     minDist: 85,
+    /** IntelliJ passive animation: kept tokens pop out this far (+ jitter) and fall back in. */
+    flyBack: { out: 55, jitter: 35, duration: 0.52, stagger: 0.03, hop: 20 },
     maxDist: 190,
     flight: 0.35,
   },
@@ -416,3 +418,32 @@ export const SINGULARITY = {
     highlight: 10,
   },
 } as const;
+
+/** Team passive (Singularity mode), from the team's IDE. Small on purpose: flavor, not a different game. */
+export interface Passive {
+  /** One line for the lobby, under the team name. */
+  readonly text: string;
+  /** Seconds taken off the dash cooldown when a dash hits an enemy. */
+  readonly dashRefund: number;
+  /** Multiplier on the knockback this team's dashes cause. */
+  readonly knockback: number;
+  /** Multiplier on the black hole stun this team suffers. */
+  readonly stun: number;
+  /** Share of the tokens knocked out of this team's balls that fly straight back to them. */
+  readonly keepBack: number;
+  /** Multiplier on movement speed. */
+  readonly speed: number;
+  /** Extra token pickup range (px). */
+  readonly pickup: number;
+}
+
+const NO_PASSIVE = { dashRefund: 0, knockback: 1, stun: 1, keepBack: 0, speed: 1, pickup: 0 } as const;
+
+export const PASSIVES: Record<'intellij' | 'clion' | 'goland' | 'pycharm' | 'rider' | 'webstorm', Passive> = {
+  pycharm: { ...NO_PASSIVE, text: 'Hitting an enemy cuts dash cooldown by 0.25 s', dashRefund: 0.25 },
+  clion: { ...NO_PASSIVE, text: '+12% knockback on dash hits', knockback: 1.12 },
+  webstorm: { ...NO_PASSIVE, text: '20% shorter hallucination stun', stun: 0.8 },
+  intellij: { ...NO_PASSIVE, text: '25% of knocked-out tokens fly back', keepBack: 0.25 },
+  rider: { ...NO_PASSIVE, text: '+7% movement speed', speed: 1.07 },
+  goland: { ...NO_PASSIVE, text: '+10 px token pickup range', pickup: 10 },
+};

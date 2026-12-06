@@ -1,6 +1,6 @@
 /* Agent blob (Role B): movement, context size/speed, dash, invulnerability, power-ups, arena bounds. */
 import Phaser from 'phaser';
-import { AGENT, ARENA, AVATARS, COLORS, DASH, POWERUPS, SINGULARITY } from './config';
+import { AGENT, ARENA, AVATARS, COLORS, DASH, POWERUPS, SINGULARITY, type Passive } from './config';
 import type { AgentId, AgentInfo, AgentStats, AgentView, PowerUpKind, PvpStats } from './types';
 import {
   agentTexture,
@@ -52,6 +52,8 @@ export class Agent implements AgentView {
   fieldImmune = 0;
   /** Singularity mode body: fixed size and speed, bounces off edges. */
   arena = false;
+  /** Team passive from the team's IDE (Singularity mode). */
+  passive: Passive | null = null;
   /** Inertia rate for "move and slide" (1/s); 0 = direct control (co-op game). */
   slide = 0;
   /** Current velocity (px/s), used when slide > 0. */
@@ -134,7 +136,7 @@ export class Agent implements AgentView {
 
   /** Current walking speed (context slowdown and coffee). */
   get speed(): number {
-    if (this.arena) return SINGULARITY.agent.speed;
+    if (this.arena) return SINGULARITY.agent.speed * (this.passive?.speed ?? 1);
     const factor = Math.max(AGENT.minSpeedFactor, 1 - AGENT.slowPerToken * this.carried);
     const coffee = this.powerups.coffee > 0 ? POWERUPS.coffeeSpeed : 1;
     return AGENT.baseSpeed * factor * coffee;
@@ -378,7 +380,8 @@ export class Agent implements AgentView {
     const heading = this.x >= this.lastX ? 1 : -1;
     this.lastX = this.x;
     this.lastY = this.y;
-    if (avatarSpins(this.avatar) && moved > 0.5) this.body.rotation += heading * moved * AVATARS.spinRate;
+    // Singularity mode keeps the logos upright; the co-op game spins them while moving.
+    if (!this.arena && avatarSpins(this.avatar) && moved > 0.5) this.body.rotation += heading * moved * AVATARS.spinRate;
     this.icon?.setRotation(this.body.rotation);
     const blinking = this.invulnerable > 0 && Math.floor(this.invulnerable * AGENT.invulnerableBlinkRate) % 2 === 0;
     this.root.setAlpha(blinking ? 0.35 : 1);

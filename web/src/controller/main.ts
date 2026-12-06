@@ -29,7 +29,7 @@ const RECONNECT_DELAY_MS = 1500;
 
 const MESSAGES = {
   roomNotFound: 'Room not found, scan the QR code again',
-  roomFull: 'Room is full (4/4)',
+  roomFull: 'Room is full (6/6)',
   hostLeft: 'The booth screen disconnected. Scan the new QR code.',
   unreachable: "Can't reach the game. Are you on the booth Wi-Fi?",
   lost: 'Connection lost. Tap JOIN to reconnect.',

@@ -11,6 +11,7 @@ import { net } from '../net';
 import { loadArenaBest } from '../ui/arenaBest';
 import { ideTexture, newMatchup, preloadIcons } from '../game/matchup';
 import { sfx } from '../ui/Sound';
+import { music } from '../ui/Music';
 import { addAvatar, avatarFor } from '../ui/avatars';
 import { MAX_PLAYERS } from '../../shared/protocol';
 import { characterFor, shuffleCharacters, teamFor } from '../../shared/characters';
@@ -81,6 +82,7 @@ export class LobbyScene extends Phaser.Scene {
   }
 
   create(): void {
+    music.play('lobby');
     this.alive = true;
     this.qrRoom = null;
     this.ready.clear();

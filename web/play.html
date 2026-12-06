@@ -29,6 +29,14 @@
         -webkit-tap-highlight-color: transparent;
         overflow: hidden;
       }
+      /* touch-action is not inherited: without this, a quick double tap on any element zooms on iOS. */
+      * {
+        touch-action: none;
+      }
+      input,
+      button {
+        touch-action: manipulation;
+      }
 
       .screen {
         position: fixed;

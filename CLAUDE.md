@@ -83,7 +83,7 @@ Each player gets one, in this order, the best player without an award (skip if t
 
 ### 2.9 Game feel
 
-Hit-stop (70 ms) and a camera kick on dash hits; floating "+1" / "−6" / "+12" numbers; commit ticks rising in pitch; confetti and a chord when a task is shipped; speech bubbles with banter (`banter.ts`, rate limited, never over the commit zone).
+Hit-stop (70 ms) and a camera kick on dash hits; floating "+1" / "−6" / "+12" numbers; commit ticks rising in pitch; confetti and a chord when a task is shipped; adaptive 32-bit retro music in code (FM e-piano and plucks, saw lead, drum machine, echo + reverb) (`ui/Music.ts`: calm lobby, riser into the kickoff, driving fight, faster last 10 s, tape stop in the slow-motion second, brighter result loop; M mutes it with the effects); speech bubbles with banter (`banter.ts`, rate limited, never over the commit zone).
 
 ### 2.10 Phone controller
 
@@ -170,6 +170,7 @@ Player 1: WASD + Left Shift (dash), player 2: arrow keys + Enter. SPACE starts a
             │   ├── ArenaHud.ts   # scores, timer, tug bar, merge conflict, confetti, sounds
             │   ├── TeamIntro.ts  # kickoff team intro
             │   ├── Popups.ts     # floating numbers
+            │   ├── Music.ts      # adaptive background music (WebAudio, follows the timer)
             │   ├── SpeechBubble.ts, Sound.ts, avatars.ts, orb.ts
             │   └── arenaBest.ts  # today's scoreboard in localStorage
             ├── arenaAwards.ts    # award assignment from stats (ROLE C)
